@@ -12,17 +12,28 @@ import Foundation
 ///
 /// So every entry carries the sources it was checked against and how far they agree. A first pass
 /// built from a single FM-community list got four leagues wrong — La Liga and Ligue 1 were given
-/// homegrown quotas neither competition has, Portugal's matchday rule was written as a squad-list
-/// rule, and Serie A's per-season signing limit was stored as a squad ceiling — so an entry no
-/// independent source confirms is marked ``Confidence/single`` and the check softens accordingly.
+/// homegrown quotas neither competition has, and Portugal's matchday rule was written as a
+/// squad-list rule — so an entry no independent source confirms is marked ``Confidence/single``
+/// and the check softens accordingly.
 ///
-/// **These are the real-world rules, and FM is its own referee.** Where the two disagree the game
-/// wins, and there is no way to read the game's version; K League is a known case, with an open SI
-/// bug report saying FM26 models the 2026 quota change incorrectly. Entries like that are marked
-/// ``Confidence/uncertain`` and never block a recommendation.
+/// **FM is its own referee, and it publishes its ruling.** The game has a competition-rules screen,
+/// and what it says outranks every outside source: where the two differ the game is what the save
+/// actually enforces. Serie A has been read off that screen and is marked ``Confidence/inGame``.
+/// Doing so confirmed the squad numbers and corrected two things no outside summary had right —
+/// the non-EU allowance is a sliding scale keyed on the squad you already have, not a flat two a
+/// season, and the exemption is "22 and under", not "under 22".
+///
+/// That screen is also the answer key for reading the rest out of memory, which is still the goal:
+/// a curated table covers the leagues someone thought to write up, and the game holds all three
+/// hundred. Everything not yet checked in game stays at ``Confidence/confirmed`` or below.
 public struct RegistrationRules: Sendable, Hashable {
     /// How well sourced the entry is.
     public enum Confidence: Sendable, Hashable {
+        /// Read off the game's own competition-rules screen. The only tier that is authoritative:
+        /// FM is the referee here, not the real association, and where the two differ the game
+        /// wins. Serie A's screen turned out to agree with the published squad numbers and to be
+        /// far more specific about non-EU signings than any outside source.
+        case inGame
         /// The competition's own rules or two independent outlets agree.
         case confirmed
         /// One source only, and nothing contradicts it.
@@ -54,10 +65,17 @@ public struct RegistrationRules: Sendable, Hashable {
 
     /// Squad-wide cap on players from outside the EU/EEA. `nil` = none.
     public let nonEULimit: Int?
-    /// Cap on *new* non-EU signings in a season. Distinct from ``nonEULimit`` — Serie A lets a
-    /// club carry any number of non-EU players it already owns while allowing only one or two in
-    /// per year, so treating the two as the same number reports a squad as illegal when it is not.
-    public let nonEUSigningsPerSeason: Int?
+    /// How many non-EU players may be signed from abroad this season, which is not a fixed number
+    /// in every competition. Distinct from ``nonEULimit`` — a club may carry non-EU players it
+    /// already owns while being limited in how many it brings in.
+    public let nonEUSignings: NonEUSigningRule?
+
+    /// Foreign players over 22 the club may hold on loan at once. `nil` = no rule known.
+    public let foreignLoansInMax: Int?
+    /// Players over 22 the club may have out on loan at foreign clubs at once.
+    public let loansAbroadMax: Int?
+    /// When the competition lets you register players at all.
+    public let registrationWindows: [Window]
     /// Squad-wide cap on non-domestic players, for associations that count every foreigner
     /// rather than only non-EU ones. `nil` = none.
     public let foreignLimit: Int?
@@ -74,9 +92,11 @@ public struct RegistrationRules: Sendable, Hashable {
     public init(league: String, nation: String, squadCap: Int? = nil, homegrownMin: Int? = nil,
                 clubTrainedMin: Int? = nil, homegrownIsMatchday: Bool = false,
                 nationalMin: Int? = nil,
-                nonEULimit: Int? = nil, nonEUSigningsPerSeason: Int? = nil,
+                nonEULimit: Int? = nil, nonEUSignings: NonEUSigningRule? = nil,
                 foreignLimit: Int? = nil, matchdayForeignLimit: Int? = nil,
                 exemptUnderAge: Int? = nil,
+                foreignLoansInMax: Int? = nil, loansAbroadMax: Int? = nil,
+                registrationWindows: [Window] = [],
                 confidence: Confidence, sources: [String], note: String? = nil) {
         self.league = league
         self.nation = nation
@@ -86,7 +106,10 @@ public struct RegistrationRules: Sendable, Hashable {
         self.homegrownIsMatchday = homegrownIsMatchday
         self.nationalMin = nationalMin
         self.nonEULimit = nonEULimit
-        self.nonEUSigningsPerSeason = nonEUSigningsPerSeason
+        self.nonEUSignings = nonEUSignings
+        self.foreignLoansInMax = foreignLoansInMax
+        self.loansAbroadMax = loansAbroadMax
+        self.registrationWindows = registrationWindows
         self.foreignLimit = foreignLimit
         self.matchdayForeignLimit = matchdayForeignLimit
         self.exemptUnderAge = exemptUnderAge
@@ -97,6 +120,69 @@ public struct RegistrationRules: Sendable, Hashable {
 
     /// Only a well-sourced rule is allowed to stop a signing outright.
     public var mayBlock: Bool { confidence != .uncertain }
+
+    /// A stretch of the calendar during which players can be registered.
+    public struct Window: Sendable, Hashable {
+        public let fromMonth: Int, fromDay: Int, toMonth: Int, toDay: Int
+        public init(_ fromMonth: Int, _ fromDay: Int, _ toMonth: Int, _ toDay: Int) {
+            self.fromMonth = fromMonth; self.fromDay = fromDay
+            self.toMonth = toMonth; self.toDay = toDay
+        }
+
+        public func contains(_ date: FMDate) -> Bool {
+            guard let c = date.date.map({
+                Calendar(identifier: .gregorian).dateComponents([.month, .day], from: $0)
+            }), let m = c.month, let d = c.day else { return false }
+            let now = m * 100 + d, lo = fromMonth * 100 + fromDay, hi = toMonth * 100 + toDay
+            // A window that wraps the new year (December into February) still reads correctly.
+            return lo <= hi ? (lo...hi).contains(now) : now >= lo || now <= hi
+        }
+    }
+
+    /// Whether the registration window is open, when the competition publishes one.
+    public func registrationOpen(on date: FMDate) -> Bool? {
+        registrationWindows.isEmpty ? nil : registrationWindows.contains { $0.contains(date) }
+    }
+}
+
+/// How many non-EU players a club may bring in from abroad this season.
+///
+/// Serie A does not use a flat number, which is what an outside summary of "one or two per season"
+/// suggests and what the first version of this table encoded. The game's own rules screen makes it
+/// a sliding scale keyed on how many non-EU players the club already held at the end of last
+/// season, with a caps requirement on the hardest tier — so a squad already carrying non-EU
+/// players gets *fewer* slots, and an empty one gets the most.
+public struct NonEUSigningRule: Sendable, Hashable {
+    public struct Tier: Sendable, Hashable {
+        /// Upper bound on non-EU players already held, loans excluded. `nil` = everything above.
+        public let existingAtMost: Int?
+        /// Signings from abroad that may play for the club this season.
+        public let slots: Int
+        /// Whether those signings must also clear an international-caps test.
+        public let requiresInternationalCaps: Bool
+
+        public init(existingAtMost: Int?, slots: Int, requiresInternationalCaps: Bool = false) {
+            self.existingAtMost = existingAtMost
+            self.slots = slots
+            self.requiresInternationalCaps = requiresInternationalCaps
+        }
+    }
+
+    public let tiers: [Tier]
+    /// Nationalities whose *first* signing from abroad does not consume a slot. Serie A grants
+    /// this to British and Albanian players — which is why "Brexit made every Englishman a quota
+    /// player" is too blunt a rule to apply everywhere.
+    public let firstSigningExemptNations: Set<String>
+
+    public init(tiers: [Tier], firstSigningExemptNations: Set<String> = []) {
+        self.tiers = tiers
+        self.firstSigningExemptNations = firstSigningExemptNations
+    }
+
+    /// The tier that applies to a club already holding this many non-EU players.
+    public func tier(existingNonEU: Int) -> Tier? {
+        tiers.first { $0.existingAtMost.map { existingNonEU <= $0 } ?? true }
+    }
 }
 
 public extension RegistrationRules {
@@ -151,15 +237,30 @@ public extension RegistrationRules {
             note: "비EU 3명은 1군 등록 기준이고 3명이 동시에 뛸 수 있다 — 경기 명단 제한이 아니다. "
                 + "국내 홈그로운 쿼터는 없다. 23세 면제는 필리알(B팀) 등록 선수 규정의 근사치."),
 
+        // 게임 내 대회 규정 화면에서 직접 읽었다 (2026-08-09 세이브). 25/8/4는 공개 자료와
+        // 일치했지만 비EU는 "시즌 2명 고정"이 아니라 보유 인원별 차등이었고, 면제 연령도
+        // 22가 아니라 "22세 이하"(=23 미만)였다.
         RegistrationRules(
             league: "이탈리아 세리에 A", nation: "이탈리아",
             squadCap: 25, homegrownMin: 8, clubTrainedMin: 4,
-            nonEUSigningsPerSeason: 2, exemptUnderAge: 22,
-            confidence: .confirmed,
-            sources: ["Lega Serie A 25인 리스트 규정 (SempreMilan/Yahoo Sports 정리)",
-                      "Transfermarkt 외국인 규정 조사", "Cholismo Lab 빅5 비EU 정리"],
-            note: "25인 중 8명은 이탈리아 유스에서 성장한 선수, 그중 4명은 자체 유스 출신. "
-                + "비EU는 보유 상한이 아니라 시즌당 신규 등록 최대 2명(방출 여부에 따라 조건 변동)."),
+            nonEUSignings: NonEUSigningRule(
+                tiers: [.init(existingAtMost: 0, slots: 3),
+                        .init(existingAtMost: 2, slots: 2),
+                        .init(existingAtMost: nil, slots: 2, requiresInternationalCaps: true)],
+                firstSigningExemptNations: ["잉글랜드", "스코틀랜드", "웨일스", "북아일랜드", "알바니아"]),
+            exemptUnderAge: 23,
+            foreignLoansInMax: 6, loansAbroadMax: 6,
+            registrationWindows: [.init(7, 1, 9, 1), .init(1, 2, 2, 2)],
+            confidence: .inGame,
+            sources: ["FM26 인게임 대회 규정 화면 (세리에 A, 2026-08-09 확인)",
+                      "Lega Serie A 25인 리스트 규정 (SempreMilan/Yahoo Sports 정리)",
+                      "Transfermarkt 외국인 규정 조사"],
+            note: "선수단 최대 25명. 같은 국가에서 3년 훈련한 15~21세 선수 8명, "
+                + "그중 구단이 직접 3년 훈련시킨 선수 4명. 22세 이하는 등록 없이 자동 출전. "
+                + "비EU는 지난 시즌 말 보유 인원(임대 제외)에 따라 차등 — 0명이면 3장, "
+                + "1~2명이면 2장, 3명 이상이면 2장이지만 A대표 5경기 이상 등 조건이 붙는다. "
+                + "영국·알바니아 선수는 해외에서 처음 영입하는 한 명에 한해 쿼터에서 빠진다. "
+                + "22세 초과 외국 리그 선수 임대 영입 6명, 해외 임대 방출 6명."),
 
         // 홈그로운·정원 상한은 넣지 않는다. LFP는 2016년에 홈그로운 쿼터 도입을 "검토"했을
         // 뿐 시행하지 않았고, 25인 상한을 확인해 주는 독립 출처가 없다.

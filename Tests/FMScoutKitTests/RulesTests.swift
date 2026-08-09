@@ -35,11 +35,11 @@ struct RegistrationRulesTests {
     func quotaKinds() {
         let serieA = RegistrationRules["이탈리아 세리에 A"]!
         #expect(serieA.nonEULimit == nil)
-        #expect(serieA.nonEUSigningsPerSeason == 2)
+        #expect(serieA.nonEUSignings != nil)
 
         let laLiga = RegistrationRules["스페인 프리메라 디비전"]!
         #expect(laLiga.nonEULimit == 3)
-        #expect(laLiga.nonEUSigningsPerSeason == nil)
+        #expect(laLiga.nonEUSignings == nil)
 
         // 리그 1이 라리가보다 한 자리 많다 — 두 값을 가르는 기준점.
         #expect(RegistrationRules["프랑스 리그 1 맥도날드"]!.nonEULimit == 4)
@@ -66,6 +66,43 @@ struct RegistrationRulesTests {
         // 분데스리가만 국적 자체를 요구한다 (DFL 공식 확인).
         #expect(RegistrationRules["독일 분데스리가"]!.nationalMin == 12)
         #expect(RegistrationRules["독일 분데스리가"]!.squadCap == nil)
+    }
+
+    /// 게임 내 규정 화면(2026-08-09 세이브)에서 직접 읽은 값. 바깥 자료 요약은 비EU를
+    /// "시즌 2명 고정"으로 적었지만 실제로는 보유 인원별 차등이었고, 면제도 "22세 이하"라
+    /// 23 미만이 맞다. 게임이 심판이므로 이 값이 최우선이다.
+    @Test("세리에 A는 게임 화면 값과 일치한다")
+    func serieAMatchesTheGame() {
+        let r = RegistrationRules["이탈리아 세리에 A"]!
+        #expect(r.confidence == .inGame)
+        #expect(r.squadCap == 25)
+        #expect(r.homegrownMin == 8)
+        #expect(r.clubTrainedMin == 4)
+        #expect(r.exemptUnderAge == 23)          // "22세 이하 자동 출전"
+        #expect(r.foreignLoansInMax == 6)
+        #expect(r.loansAbroadMax == 6)
+
+        let rule = r.nonEUSignings!
+        #expect(rule.tier(existingNonEU: 0)?.slots == 3)
+        #expect(rule.tier(existingNonEU: 1)?.slots == 2)
+        #expect(rule.tier(existingNonEU: 2)?.slots == 2)
+        #expect(rule.tier(existingNonEU: 3)?.slots == 2)
+        #expect(rule.tier(existingNonEU: 2)?.requiresInternationalCaps == false)
+        #expect(rule.tier(existingNonEU: 9)?.requiresInternationalCaps == true)
+        // 브렉시트 일반론이 통하지 않는 예외 — 세리에 A는 영국·알바니아에 첫 영입 면제를 준다.
+        #expect(rule.firstSigningExemptNations.contains("잉글랜드"))
+        #expect(rule.firstSigningExemptNations.contains("알바니아"))
+        #expect(!rule.firstSigningExemptNations.contains("브라질"))
+    }
+
+    @Test("세리에 A 등록 기간")
+    func registrationWindow() {
+        let r = RegistrationRules["이탈리아 세리에 A"]!
+        #expect(r.registrationOpen(on: FMDate(packed: 2026 << 16 | 200)!) == true)   // 7월 19일
+        #expect(r.registrationOpen(on: FMDate(packed: 2026 << 16 | 300)!) == false)  // 10월 27일
+        #expect(r.registrationOpen(on: FMDate(packed: 2026 << 16 | 20)!) == true)    // 1월 20일
+        // 규정을 안 적어둔 리그는 판단하지 않는다.
+        #expect(RegistrationRules["독일 분데스리가"]!.registrationOpen(on: today) == nil)
     }
 
     @Test("모든 항목은 출처를 갖는다")

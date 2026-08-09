@@ -45,6 +45,20 @@ public struct SquadRegistration: Sendable {
     }
     public var nonEUFree: Int? { rules.nonEULimit.map { $0 - nonEUCount } }
 
+    /// Non-EU players the club actually owns — loanees excluded, which is how Serie A counts them
+    /// when it decides how many more you may bring in.
+    public var nonEUOwnedCount: Int {
+        registered.filter {
+            !RegistrationRules.isEU($0.nationality) && $0.nationality != rules.nation
+                && $0.parentClub == nil
+        }.count
+    }
+
+    /// The signing tier the club currently sits in, for competitions that scale the allowance.
+    public var nonEUTier: NonEUSigningRule.Tier? {
+        rules.nonEUSignings?.tier(existingNonEU: nonEUOwnedCount)
+    }
+
     public var foreignCount: Int {
         registered.filter { $0.nationality != rules.nation }.count
     }
@@ -92,10 +106,22 @@ public struct SquadRegistration: Sendable {
                 warnings.append("마지막 외국인 자리를 쓰게 됨")
             }
         }
-        if foreign, !RegistrationRules.isEU(player.nationality),
-           let perSeason = rules.nonEUSigningsPerSeason {
-            warnings.append("비EU 신규 영입은 시즌당 \(perSeason)명까지 — 이미 쓴 자리를 확인할 것"
-                + " (2국적 보유 시 해당 없음)")
+        if foreign, !RegistrationRules.isEU(player.nationality), let rule = rules.nonEUSignings {
+            let nat = player.nationality ?? "?"
+            if rule.firstSigningExemptNations.contains(nat) {
+                warnings.append("\(nat) 국적은 해외에서 처음 영입하는 한 명에 한해 비EU 쿼터에서 빠짐 "
+                    + "— 두 번째부터는 쿼터를 쓴다")
+            } else if let tier = rule.tier(existingNonEU: nonEUOwnedCount) {
+                var line = "비EU 보유 \(nonEUOwnedCount)명(임대 제외) → 이번 시즌 해외 영입 비EU는 "
+                    + "\(tier.slots)명까지 출전 가능"
+                if tier.requiresInternationalCaps {
+                    line += " · A대표 5경기 이상 또는 지난 시즌 2회 이상 소집 조건이 붙는다"
+                }
+                warnings.append(line + " (2국적 보유 시 해당 없음)")
+            }
+        }
+        if let open = rules.registrationOpen(on: date), !open {
+            warnings.append("지금은 등록 기간이 아니다 — 영입해도 등록 기간이 열려야 출전 가능")
         }
         if foreign, !rules.homegrownIsMatchday, let min = rules.homegrownMin,
            let cap = rules.squadCap {
@@ -132,8 +158,9 @@ public struct SquadRegistration: Sendable {
             // not carry, not that the club is fielding an illegal side. Say which it is.
             parts.append("비EU \(nonEUCount)/\(cap)" + (nonEUCount > cap ? " (2국적 미반영, 상한 추정)" : ""))
         }
-        else if let n = rules.nonEUSigningsPerSeason {
-            parts.append("비EU 보유 \(nonEUCount)명 (신규 영입 시즌 \(n)명)")
+        else if let tier = nonEUTier {
+            parts.append("비EU 보유 \(nonEUOwnedCount)명(임대 제외) → 해외 영입 \(tier.slots)명"
+                + (tier.requiresInternationalCaps ? "·대표팀 조건" : ""))
         }
         if let cap = rules.foreignLimit { parts.append("외국인 \(foreignCount)/\(cap)") }
         if let m = rules.homegrownMin {

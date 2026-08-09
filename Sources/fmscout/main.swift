@@ -84,6 +84,7 @@ for p in squad.sorted(by: { ($0.squadNumber ?? 99) < ($1.squadNumber ?? 99) }) {
 if let rules = RegistrationRules[me.league], let today = snapshot.date {
     let reg = SquadRegistration(squad: squad, rules: rules, on: today)
     let mark = switch rules.confidence {
+    case .inGame: "게임 내 규정 화면 확인"
     case .confirmed: "교차 검증됨"
     case .single: "단일 출처"
     case .uncertain: "확인 필요 — 게임 내 규정 화면 대조 권장"
