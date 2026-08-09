@@ -2,13 +2,14 @@ import Foundation
 
 /// What a competition lets you register — squad caps, homegrown minimums, foreigner quotas.
 ///
-/// **These are curated, not read out of the game.** The competition object in FM's memory was
-/// searched exhaustively for the known values (25-man squads, 8 homegrown, La Liga's 3 non-EU
-/// against Ligue 1's 4) at byte, 16-bit and 32-bit width across the whole 0x1B0 record and every
-/// object it points at. None of them are there: FM keeps registration rules in a separate
-/// subsystem that the competition record does not reach. Deriving them from the dump instead is
-/// worse — before a season starts nobody is registered, so La Liga's largest "squad" comes out at
-/// 69 because B teams share the competition.
+/// **Curated, because reading them out of memory has not worked yet.** The competition record was
+/// searched for the known values at byte, 16- and 32-bit width across its whole 0x1B0 body, across
+/// all 79 objects holding a pointer to it, and across every object it points at — including a
+/// Serie A/K League differential with 25 against 99 as the answer key, which is the technique that
+/// pinned every player field. Nothing. The rules screen is titled "competition stage", so they
+/// almost certainly hang off a stage object that is reached some other way. Deriving them from the
+/// dump instead is worse — before a season starts nobody is registered, so La Liga's largest
+/// "squad" comes out at 69 because B teams share the competition.
 ///
 /// So every entry carries the sources it was checked against and how far they agree. A first pass
 /// built from a single FM-community list got four leagues wrong — La Liga and Ligue 1 were given
@@ -23,9 +24,10 @@ import Foundation
 /// the non-EU allowance is a sliding scale keyed on the squad you already have, not a flat two a
 /// season, and the exemption is "22 and under", not "under 22".
 ///
-/// That screen is also the answer key for reading the rest out of memory, which is still the goal:
-/// a curated table covers the leagues someone thought to write up, and the game holds all three
-/// hundred. Everything not yet checked in game stays at ``Confidence/confirmed`` or below.
+/// K League proved the point twice over: the game ignores the real 2026 abolition of the foreign
+/// quota and still enforces six registered foreigners and a ban on foreign goalkeepers, and it
+/// counts North Koreans as domestic — none of which any outside source says. Everything not yet
+/// checked in game stays at ``Confidence/confirmed`` or below.
 public struct RegistrationRules: Sendable, Hashable {
     /// How well sourced the entry is.
     public enum Confidence: Sendable, Hashable {
@@ -46,6 +48,9 @@ public struct RegistrationRules: Sendable, Hashable {
     public let league: String
     /// The nation whose players do not count as foreign.
     public let nation: String
+    /// Extra nationalities the competition treats as domestic. K League counts North Koreans as
+    /// local players, which no outside summary mentions and which nationality alone gets wrong.
+    public let alsoDomestic: Set<String>
 
     /// Registered senior squad size. `nil` = no cap.
     public let squadCap: Int?
@@ -81,6 +86,12 @@ public struct RegistrationRules: Sendable, Hashable {
     public let foreignLimit: Int?
     /// How many foreigners may be named in a matchday squad.
     public let matchdayForeignLimit: Int?
+    /// Foreign goalkeepers the club may register. K League's is zero — a hard ban, and the kind of
+    /// rule that makes a perfectly ranked recommendation useless.
+    public let foreignGoalkeeperMax: Int?
+    /// Players the club may hold on loan from clubs in the same competition, and from others.
+    public let sameLeagueLoansInMax: Int?
+    public let otherLeagueLoansInMax: Int?
 
     /// Players under this age don't consume a registered slot.
     public let exemptUnderAge: Int?
@@ -89,17 +100,21 @@ public struct RegistrationRules: Sendable, Hashable {
     public let sources: [String]
     public let note: String?
 
-    public init(league: String, nation: String, squadCap: Int? = nil, homegrownMin: Int? = nil,
+    public init(league: String, nation: String, alsoDomestic: Set<String> = [],
+                squadCap: Int? = nil, homegrownMin: Int? = nil,
                 clubTrainedMin: Int? = nil, homegrownIsMatchday: Bool = false,
                 nationalMin: Int? = nil,
                 nonEULimit: Int? = nil, nonEUSignings: NonEUSigningRule? = nil,
                 foreignLimit: Int? = nil, matchdayForeignLimit: Int? = nil,
+                foreignGoalkeeperMax: Int? = nil,
+                sameLeagueLoansInMax: Int? = nil, otherLeagueLoansInMax: Int? = nil,
                 exemptUnderAge: Int? = nil,
                 foreignLoansInMax: Int? = nil, loansAbroadMax: Int? = nil,
                 registrationWindows: [Window] = [],
                 confidence: Confidence, sources: [String], note: String? = nil) {
         self.league = league
         self.nation = nation
+        self.alsoDomestic = alsoDomestic
         self.squadCap = squadCap
         self.homegrownMin = homegrownMin
         self.clubTrainedMin = clubTrainedMin
@@ -112,10 +127,19 @@ public struct RegistrationRules: Sendable, Hashable {
         self.registrationWindows = registrationWindows
         self.foreignLimit = foreignLimit
         self.matchdayForeignLimit = matchdayForeignLimit
+        self.foreignGoalkeeperMax = foreignGoalkeeperMax
+        self.sameLeagueLoansInMax = sameLeagueLoansInMax
+        self.otherLeagueLoansInMax = otherLeagueLoansInMax
         self.exemptUnderAge = exemptUnderAge
         self.confidence = confidence
         self.sources = sources
         self.note = note
+    }
+
+    /// Whether the competition counts this nationality as one of its own.
+    public func isDomestic(_ nationality: String?) -> Bool {
+        guard let n = nationality else { return false }
+        return n == nation || alsoDomestic.contains(n)
     }
 
     /// Only a well-sourced rule is allowed to stop a signing outright.
@@ -299,17 +323,24 @@ public extension RegistrationRules {
             note: "인원·외국인·홈그로운 상한 모두 없음. 비EU 선수는 쿼터가 아니라 "
                 + "최저 연봉 기준을 충족해야 노동허가가 나온다."),
 
-        // FM26이 2026 시즌 규정을 잘못 반영한다는 SI 버그 리포트가 열려 있다. 실제 규정을
-        // 적어두되 영입을 막지는 않는다.
+        // 게임 내 규정 화면에서 직접 읽었다 (2026-08-09 세이브). SI 버그 리포트가 맞았다:
+        // FM26은 2026년 쿼터 폐지를 반영하지 않고 옛 규정(외국인 6명 등록, 외국인 GK 금지)을
+        // 쓴다. 게임이 심판이므로 현실 규정이 아니라 이 값으로 판정한다.
         RegistrationRules(
-            league: "한국 하나은행 K리그 1", nation: "대한민국",
-            matchdayForeignLimit: 5,
-            confidence: .uncertain,
-            sources: ["K League United (2025-10 쿼터 개정)", "Korea Times",
-                      "SI 버그트래커: FM26 K리그 외국인 규정 오류"],
-            note: "2026시즌부터 등록 인원 제한 폐지, 경기 명단 5명·동시 출전 4명, "
-                + "외국인 골키퍼 27년 만에 허용. 다만 FM26이 이 개정을 잘못 반영한다는 "
-                + "버그 리포트가 있어 게임 내 규정 화면을 직접 확인할 것."),
+            league: "한국 하나은행 K리그 1", nation: "대한민국", alsoDomestic: ["북한"],
+            squadCap: 99,
+            foreignLimit: 6, foreignGoalkeeperMax: 0,
+            sameLeagueLoansInMax: 3, otherLeagueLoansInMax: 3,
+            foreignLoansInMax: 6, loansAbroadMax: 6,
+            registrationWindows: [.init(1, 17, 3, 27), .init(6, 13, 7, 24)],
+            confidence: .inGame,
+            sources: ["FM26 인게임 대회 규정 화면 (K리그 1, 2026-08-09 확인)",
+                      "SI 버그트래커: FM26 K리그 외국인 규정 오류 (게임이 옛 규정을 쓴다는 근거)"],
+            note: "외국인 선수 최대 6명 등록, 외국인 골키퍼 0명(금지). 선수단 최대 99명. "
+                + "북한 국적은 국내 선수로 친다. 유소년·아마추어 계약 선수는 보유 불가. "
+                + "임대 영입은 같은 리그 3명·다른 리그 3명, 22세 초과 외국 리그 6명. "
+                + "현실에서는 2026시즌부터 등록 제한이 폐지되고 외국인 GK가 허용되지만 "
+                + "FM26은 그 개정을 반영하지 않았다 — 게임 값을 따른다."),
 
         RegistrationRules(
             league: "일본 J1 리그", nation: "일본",

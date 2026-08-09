@@ -115,8 +115,10 @@ struct RegistrationRulesTests {
     /// FM이 다르게 모델링한다고 보고된 리그는 경고만 하고 영입을 막지 않는다.
     @Test("출처가 불확실한 리그는 영입을 막지 못한다")
     func uncertainNeverBlocks() {
-        #expect(RegistrationRules["한국 하나은행 K리그 1"]!.confidence == .uncertain)
-        #expect(!RegistrationRules["한국 하나은행 K리그 1"]!.mayBlock)
+        // 게임에서 직접 확인한 리그는 이제 막을 수 있다. 남은 불확실 항목은 MLS 뿐이다.
+        #expect(RegistrationRules["미국 메이저 리그 사커"]!.confidence == .uncertain)
+        #expect(!RegistrationRules["미국 메이저 리그 사커"]!.mayBlock)
+        #expect(RegistrationRules["한국 하나은행 K리그 1"]!.mayBlock)
         #expect(RegistrationRules["잉글랜드 프리미어 리그"]!.mayBlock)
     }
 }
@@ -205,18 +207,57 @@ struct SquadRegistrationTests {
         #expect(reg.verdict(signing: wonderkid, on: today).fits)
     }
 
-    @Test("K리그는 인원 상한이 없다")
-    func kLeagueUncapped() {
+    /// 게임 화면 실측(2026-08-09). FM26은 현실의 2026년 쿼터 폐지를 반영하지 않고
+    /// 옛 규정을 쓴다 — 외국인 6명 등록, 외국인 골키퍼 금지, 북한 국적은 국내 취급.
+    /// 웹 자료만 믿었으면 전부 틀렸을 항목들이다.
+    @Test("K리그는 게임 화면 값과 일치한다")
+    func kLeagueMatchesTheGame() {
         let rules = RegistrationRules["한국 하나은행 K리그 1"]!
-        #expect(rules.squadCap == nil)
-        #expect(rules.matchdayForeignLimit == 5)
+        #expect(rules.confidence == .inGame)
+        #expect(rules.squadCap == 99)
+        #expect(rules.foreignLimit == 6)
+        #expect(rules.foreignGoalkeeperMax == 0)
+        #expect(rules.isDomestic("북한"))
+        #expect(rules.isDomestic("대한민국"))
+        #expect(!rules.isDomestic("브라질"))
+        #expect(rules.sameLeagueLoansInMax == 3)
+        #expect(rules.otherLeagueLoansInMax == 3)
         let squad = (0..<30).map { i in
             makePlayer(id: UInt32(i), league: "한국 하나은행 K리그 1",
                        nationality: i < 6 ? "브라질" : "대한민국", birthDate: born(1996))
         }
         let reg = SquadRegistration(squad: squad, rules: rules, on: today)
-        #expect(reg.slotsFree == nil)
-        #expect(reg.verdict(signing: makePlayer(id: 800, nationality: "브라질",
+        #expect(reg.foreignCount == 6)
+        #expect(reg.foreignFree == 0)
+        // 외국인 6명이 찼으니 일곱 번째는 막힌다.
+        #expect(!reg.verdict(signing: makePlayer(id: 800, nationality: "브라질",
+                                                 birthDate: born(1996)), on: today).fits)
+        // 북한 국적은 국내 선수라 쿼터를 쓰지 않는다.
+        #expect(reg.verdict(signing: makePlayer(id: 801, nationality: "북한",
                                                 birthDate: born(1996)), on: today).fits)
+    }
+
+    /// 아무리 좋은 골키퍼라도 K리그에는 등록할 수 없다. 순위만 잘 매기고 이걸 놓치면
+    /// 추천 자체가 쓸모없어진다.
+    @Test("K리그는 외국인 골키퍼를 등록할 수 없다")
+    func kLeagueBansForeignKeepers() {
+        let rules = RegistrationRules["한국 하나은행 K리그 1"]!
+        var ratings = [Int](repeating: 1, count: 15)
+        ratings[Position.gk.rawValue] = 20
+        let squad = (0..<20).map { i in
+            makePlayer(id: UInt32(i), league: "한국 하나은행 K리그 1",
+                       nationality: "대한민국", birthDate: born(1996))
+        }
+        let reg = SquadRegistration(squad: squad, rules: rules, on: today)
+        let keeper = makePlayer(id: 900, nationality: "브라질", birthDate: born(1996),
+                                positionRatings: ratings)
+        #expect(keeper.isGoalkeeper)
+        let v = reg.verdict(signing: keeper, on: today)
+        #expect(!v.fits)
+        #expect(v.reasons.contains { $0.contains("골키퍼") })
+        // 같은 골키퍼라도 국내 선수면 통과한다.
+        let korean = makePlayer(id: 901, nationality: "대한민국", birthDate: born(1996),
+                                positionRatings: ratings)
+        #expect(reg.verdict(signing: korean, on: today).fits)
     }
 }

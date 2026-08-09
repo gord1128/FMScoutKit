@@ -40,8 +40,9 @@ public struct SquadRegistration: Sendable {
     /// here. Until the second-nationality field is located in memory, use this to flag a squad
     /// worth checking, not to declare one illegal.
     public var nonEUCount: Int {
-        registered.filter { !RegistrationRules.isEU($0.nationality) && $0.nationality != rules.nation }
-            .count
+        registered.filter {
+            !RegistrationRules.isEU($0.nationality) && !rules.isDomestic($0.nationality)
+        }.count
     }
     public var nonEUFree: Int? { rules.nonEULimit.map { $0 - nonEUCount } }
 
@@ -49,7 +50,7 @@ public struct SquadRegistration: Sendable {
     /// when it decides how many more you may bring in.
     public var nonEUOwnedCount: Int {
         registered.filter {
-            !RegistrationRules.isEU($0.nationality) && $0.nationality != rules.nation
+            !RegistrationRules.isEU($0.nationality) && !rules.isDomestic($0.nationality)
                 && $0.parentClub == nil
         }.count
     }
@@ -60,7 +61,12 @@ public struct SquadRegistration: Sendable {
     }
 
     public var foreignCount: Int {
-        registered.filter { $0.nationality != rules.nation }.count
+        registered.filter { !rules.isDomestic($0.nationality) }.count
+    }
+
+    /// Foreign goalkeepers on the books, for competitions that cap or ban them.
+    public var foreignGoalkeeperCount: Int {
+        registered.filter { !rules.isDomestic($0.nationality) && $0.isGoalkeeper }.count
     }
     public var foreignFree: Int? { rules.foreignLimit.map { $0 - foreignCount } }
 
@@ -72,7 +78,7 @@ public struct SquadRegistration: Sendable {
     /// reverse. Treat it as a floor on the association-trained figure and label it as such
     /// wherever it is shown.
     public var domesticCount: Int {
-        registered.filter { $0.nationality == rules.nation }.count
+        registered.filter { rules.isDomestic($0.nationality) }.count
     }
 
     // ── the question that matters ───────────────────────────────────────────
@@ -91,7 +97,12 @@ public struct SquadRegistration: Sendable {
                 warnings.append("등록 슬롯이 하나 남음")
             }
         }
-        let foreign = player.nationality != rules.nation
+        let foreign = !rules.isDomestic(player.nationality)
+        if foreign, player.isGoalkeeper, let cap = rules.foreignGoalkeeperMax,
+           foreignGoalkeeperCount >= cap {
+            blocking.append(cap == 0 ? "이 리그는 외국인 골키퍼를 등록할 수 없다"
+                : "외국인 골키퍼 \(cap)명 한도가 찼음")
+        }
         if foreign, !RegistrationRules.isEU(player.nationality), let free = nonEUFree {
             if free <= 0 {
                 blocking.append("비EU 쿼터 \(rules.nonEULimit!)명이 이미 찼음 (\(player.nationality ?? "?"))")
