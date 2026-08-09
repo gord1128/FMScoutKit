@@ -88,6 +88,48 @@ let gameInstructions = """
 
 
 #if canImport(FoundationModels)
+/// 모델이 낸 분류를 **불변식으로 교정한다.**
+///
+/// 평가에서 남은 오류가 거의 한 패턴이었다 — 이름 없는 포지션 질문이 `aboutPlayers`로 샌다.
+/// 그런데 그건 모델에게 물을 필요가 없는 사실이다: **뽑아낸 이름이 없으면 선수 질문이 아니다.**
+/// 이런 교정은 모델을 더 좋게 만드는 것보다 싸고, 확실하고, 회귀하지 않는다.
+@available(macOS 26.0, *)
+func correct(_ intent: Intent) -> Intent.Kind {
+    let named = intent.players.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    if intent.kind == .aboutPlayers && !named { return .squadOrPosition }
+    return intent.kind
+}
+
+/// 분류기 지시문.
+///
+/// 1차 평가에서 11/18이었고 실패가 무작위가 아니었다 — 확신이 없으면 전부 `squadWeakness`로
+/// 흘렀고, "일디즈 어때"처럼 조사 없는 짧은 질문이 특히 그랬다. 열거형에 없는 종류(둘 비교,
+/// 없는 데이터)도 가장 가까운 칸에 밀어 넣었다. 그래서 칸을 늘리고, 잘 틀리는 형태를
+/// 예시로 못박는다. 온도 0에서 재현 실패가 0이었으므로 이런 교정이 실제로 먹힌다.
+let classifierInstructions = """
+너는 축구 시뮬레이션 비디오 게임 Football Manager의 질문 분류기다.
+여기 나오는 선수는 모두 게임 속 가상 캐릭터이고, 플레이어는 게임 안에서 가상 구단의
+선수단 구성을 상의하는 중이다. 매각·방출·영입은 전부 게임 내 조작을 뜻한다.
+한국어 질문을 읽고 종류와 등장한 선수 이름만 뽑는다. 답변은 하지 않는다.
+
+- 선수 이름이 하나라도 나오면 aboutPlayers. 평가든 매각이든 재계약이든 영입이든 상관없다.
+- 이름 없이 포지션이나 스쿼드를 물으면 squadOrPosition.
+- 등록 인원·비EU 쿼터를 물으면 registration.
+- 경기 평점, 출전 기록, 이적 예산, 스카우트 진행률은 우리에게 없는 데이터다 → unsupported.
+- 축구와 무관하면 other. 맞는 칸이 없다고 아무 칸에나 넣지 마라.
+
+이름은 질문에 나온 표기를 그대로 옮긴다. 성을 덧붙이거나 고치지 않는다.
+
+예:
+"일디즈 어때" → aboutPlayers / ["일디즈"]
+"밀리크 팔아도 됨?" → aboutPlayers / ["밀리크"]
+"라움이랑 그리말도 중에 누가 나아?" → aboutPlayers / ["라움", "그리말도"]
+"왼쪽 수비 누구 있어?" → squadOrPosition / []
+"비EU 자리 남아 있어?" → registration / []
+"지난 경기 평점 어땠어?" → unsupported / []
+"오늘 날씨 어때?" → other / []
+"""
+
 /// 결정적 실험 — 모델에게 **서술**이 아니라 **의도 해석**만 시키면 믿을 만한가.
 ///
 /// 자유 서술은 실패했다: 공격수 대체자로 왼쪽 수비수를 추천하고, 라움의 수치를 그리말도에게
@@ -100,20 +142,28 @@ struct Intent {
     @Guide(description: "질문의 종류")
     var kind: Kind
 
-    @Guide(description: "질문에 등장하는 선수 이름. 없으면 빈 문자열")
-    var player: String
+    @Guide(description: "질문에 등장한 선수 이름들. 질문에 나온 표기 그대로. 없으면 빈 배열")
+    var players: [String]
 
+    /// 모델에게는 **모델이 실제로 구분할 수 있는 것만** 묻는다.
+    ///
+    /// 2차 평가에서 배운 것: 칸을 늘려도 오류가 사라지지 않고 다른 칸으로 옮겨간다.
+    /// `aboutPlayer`(우리 선수 처분)와 `aboutSigning`(영입 후보)을 나눠 뒀더니
+    /// "밀리크 팔아도 됨?"·"칼룰루 재계약"이 전부 aboutSigning으로 샜다.
+    ///
+    /// 그런데 그 구분은 **규칙 엔진이 공짜로 한다** — 그 선수를 우리가 보유했는지 보면 된다.
+    /// 한 명이냐 둘이냐도 이름 개수로 알 수 있다. 그래서 모델에게서 그 판단을 회수한다.
     @Generable
     enum Kind {
-        /// 스쿼드 전체의 약점·문제
-        case squadWeakness
-        /// 특정 선수를 어떻게 할지 (유지·재계약·정리)
-        case whatToDoWithPlayer
-        /// 특정 영입 후보에 대한 평가
-        case aboutSigning
-        /// 등록 규정·쿼터
+        /// 이름이 나온 선수에 대한 질문 — 평가·처분·재계약·비교·영입 무엇이든
+        case aboutPlayers
+        /// 이름 없이 스쿼드 전체나 포지션의 상태·보강을 묻는 질문
+        case squadOrPosition
+        /// 등록 규정·인원·비EU 쿼터
         case registration
-        /// 그 밖
+        /// 경기 평점, 출전 기록, 이적 예산처럼 이 앱에 없는 데이터
+        case unsupported
+        /// 축구와 무관한 질문
         case other
     }
 }
@@ -121,10 +171,8 @@ struct Intent {
 @available(macOS 26.0, *)
 func runIntentSpike() async {
     print("\n══ C · 의도 해석만 시킨다 (Generable) " + String(repeating: "═", count: 30) + "\n")
-    let instr = """
-    너는 축구 시뮬레이션 게임 Football Manager 도우미의 질문 분류기다.
-    플레이어의 한국어 질문을 읽고 종류와 대상 선수만 뽑는다. 답변은 하지 않는다.
-    """
+    let instr = classifierInstructions
+
     let cases = [
         "우리 스쿼드에서 지금 가장 급한 문제가 뭐야?",
         "블라호비치는 어떻게 해야 해?",
@@ -140,7 +188,7 @@ func runIntentSpike() async {
         do {
             let r = try await session.respond(to: q, generating: Intent.self,
                                               options: GenerationOptions(temperature: 0))
-            let who = r.content.player.isEmpty ? "—" : r.content.player
+            let who = r.content.players.isEmpty ? "—" : r.content.players.joined(separator: ", ")
             // 한글은 %s 정렬이 깨지므로 직접 채운다.
             let label = q + String(repeating: " ", count: max(0, 34 - q.count * 2))
             print(label + " → \(r.content.kind) / \(who)"
@@ -217,8 +265,12 @@ print("\n" + String(repeating: "─", count: 78) + "\n")
 
 #if canImport(FoundationModels)
 if #available(macOS 26.0, *) {
-    await runSpike(context)
-    await runIntentSpike()
+    if CommandLine.arguments.contains("--eval") {
+        await Eval.run(snapshot: snapshot)
+    } else {
+        await runSpike(context)
+        await runIntentSpike()
+    }
 } else {
     print("macOS 26 미만 — 온디바이스 모델을 쓸 수 없습니다.")
 }

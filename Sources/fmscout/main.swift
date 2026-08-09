@@ -10,7 +10,8 @@ let argv = Array(CommandLine.arguments.dropFirst())
 var positional = [String]()
 var i = 0
 while i < argv.count {
-    if argv[i] == "--as" || argv[i] == "--find" || argv[i] == "--store" { i += 2; continue }
+    if argv[i] == "--as" || argv[i] == "--find" || argv[i] == "--store"
+        || argv[i] == "--ask" { i += 2; continue }
     if argv[i] == "--snapshots" || argv[i] == "--diff" { i += 1; continue }
     if !argv[i].hasPrefix("-") { positional.append(argv[i]) }
     i += 1
@@ -166,6 +167,44 @@ if CommandLine.arguments.contains("--diff") {
     if !d.departures.isEmpty {
         print("\n  [이탈] \(d.departures.count)명 — DB에서 사라짐 (은퇴 등)")
         for p in d.departures.prefix(6) { print("   \(p.displayName)") }
+    }
+    exit(0)
+}
+
+// `--ask "질문"` — 조언자를 붙여 본다. 분류는 구조로 받고, 서술은 규칙 엔진이 만든
+// 사실만 근거로 시킨다. 조언자가 없으면 앱은 그냥 이 기능만 접는다.
+if let i = CommandLine.arguments.firstIndex(of: "--ask"),
+   i + 1 < CommandLine.arguments.count {
+    let question = CommandLine.arguments[i + 1]
+    let advisor = GeminiAdvisor()
+    guard advisor.isAvailable else {
+        print("\n  조언자를 쓸 수 없습니다 — API 키가 없습니다.")
+        for l in GeminiAdvisor.keyLocations { print("    · \(l)") }
+        exit(1)
+    }
+    let plan = TransferPlan(snapshot: snapshot)
+    let context = AdvisorContext.brief(snapshot: snapshot, plan: plan)
+
+    do {
+        let intent = try await advisor.classify(question)
+        print("\n  질문 해석  \(intent.kind.rawValue)"
+              + (intent.players.isEmpty ? "" : " · \(intent.players.joined(separator: ", "))"))
+        // 모델이 뱉은 이름을 실제 선수로 푼다 — 동명이인이 있으므로 후보를 다 낸다.
+        for name in intent.players {
+            let hits = snapshot.find(name: name, limit: 3)
+            let who = hits.isEmpty ? "못 찾음"
+                : hits.map { "\($0.displayName) (\($0.club ?? "무소속"))" }.joined(separator: " / ")
+            print("             \(name) → \(who)")
+        }
+        if intent.kind == .unsupported {
+            print("\n  이 앱에 없는 데이터입니다 — 경기 기록·이적 예산은 아직 읽지 못합니다.")
+            exit(0)
+        }
+        let answer = try await advisor.narrate(context: context, question: question)
+        print("\n  \(answer)\n")
+    } catch {
+        print("\n  실패: \(error.localizedDescription)\n")
+        exit(1)
     }
     exit(0)
 }
