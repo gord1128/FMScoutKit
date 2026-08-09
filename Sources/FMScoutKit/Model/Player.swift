@@ -39,6 +39,13 @@ public struct Player: Identifiable, Sendable {
     /// youth never have to be inferred from wages or ability. `nil` for dumps written before
     /// FMProbe 1.17, where ``Benchmark/firstTeams(_:size:)`` falls back to wage rank.
     public let teamKind: TeamKind?
+    /// Whether the club's own squad list names this player.
+    ///
+    /// A club whose lower sides play in competitions the save never loaded registers them against
+    /// the senior team, so team kind alone puts fifty-three players in Barcelona's first team and
+    /// forty in Real Madrid's. Walking the squad list instead answers who is actually in it —
+    /// twenty-seven and none. `nil` for dumps written before FMProbe 1.23.
+    public let squadListConfirmed: Bool?
     public let weeklyWage: Int            // GBP
     public let contractExpiry: FMDate?
     public let squadNumber: Int?          // nil when unregistered (FM stores 255)

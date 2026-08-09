@@ -161,7 +161,7 @@ public extension Player {
             birthDate: birthDate, isFemale: isFemale, club: club, clubCode: clubCode,
             league: league, clubReputation: clubReputation, parentClub: parentClub,
             teamID: teamID,
-            teamKind: teamKind,
+            teamKind: teamKind, squadListConfirmed: squadListConfirmed,
             weeklyWage: weeklyWage, contractExpiry: contractExpiry, squadNumber: squadNumber,
             rawAttributes: projected, positionRatings: positionRatings,
             personalityValues: personalityValues)

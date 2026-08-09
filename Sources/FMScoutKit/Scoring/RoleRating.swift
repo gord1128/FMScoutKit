@@ -106,6 +106,12 @@ public struct Benchmark: Sendable {
             .values
             .flatMap { squad -> [Player] in
                 if let kind = squad.first?.teamKind, !kind.isFirstTeam { return [] }
+                // Team kind is not enough on its own. A club whose B side plays in a competition
+                // this save never loaded registers it against the senior team, which is how
+                // Barcelona ends up with fifty-three "first teamers" and Real Madrid with forty.
+                // The squad list settles it, so prefer it wherever the dump carries one.
+                let confirmed = squad.filter { $0.squadListConfirmed == true }
+                let squad = confirmed.isEmpty ? squad : confirmed
                 // A few competitions carry no wages at all; there, ability is all that is left.
                 let ranked = squad.contains { $0.weeklyWage > 0 }
                     ? squad.sorted { $0.weeklyWage > $1.weeklyWage }

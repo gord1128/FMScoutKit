@@ -109,6 +109,35 @@ struct RoleRatingTests {
     }
 }
 
+@Suite("스쿼드 명단 확인")
+struct SquadListTests {
+    /// 하위 팀 리그가 로드되지 않은 클럽은 B팀 선수를 1군에 등록해 둔다. 팀 유형만으로는
+    /// 걸러지지 않아 바르셀로나 1군이 53명이 되고, 벤치마크가 통째로 흐려진다.
+    @Test("스쿼드 명단이 있으면 그것이 1군 풀을 정한다")
+    func squadListWins() {
+        let real = (0..<11).map { i in
+            makePlayer(id: UInt32(i), teamID: 7, currentAbility: 150,
+                       squadListConfirmed: true, rawAttributeValue: 60)
+        }
+        let bTeam = (100..<140).map { i in
+            makePlayer(id: UInt32(i), teamID: 7, currentAbility: 60,
+                       squadListConfirmed: false, rawAttributeValue: 20)
+        }
+        let pool = Benchmark.firstTeams(real + bTeam)
+        #expect(pool.count == 11)
+        #expect(pool.allSatisfy { $0.squadListConfirmed == true })
+    }
+
+    /// 1.23 이전 덤프에는 sw가 없다. 그때는 예전 동작(연봉 순위)으로 돌아가야 한다.
+    @Test("명단 정보가 없는 덤프는 예전 동작을 유지한다")
+    func fallsBackWithoutSquadList() {
+        let squad = (0..<40).map { i in
+            makePlayer(id: UInt32(i), teamID: 8, weeklyWage: 1000 * (40 - i))
+        }
+        #expect(Benchmark.firstTeams(squad).count == 30)   // 연봉 상위 30명 컷
+    }
+}
+
 @Suite("Benchmark")
 struct BenchmarkTests {
     private func pool(_ values: [Int]) -> [Player] {

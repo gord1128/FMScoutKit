@@ -50,8 +50,15 @@ public struct Snapshot: Sendable {
     /// already includes players on loan *in* — who hold no shirt number and whose contracts
     /// still name the club that owns them. Juventus comes out at 24: the contract chain said 77
     /// and shirt numbers said 22, and both were answering a different question.
+    ///
+    /// The team id alone is still not quite enough. A club whose B side plays in a competition
+    /// this save never loaded registers that side against the senior team — Real Madrid reads 66
+    /// that way, against a squad list of 26 — so where FMProbe 1.23+ marks who the club's own list
+    /// names, that wins. Older dumps carry no mark and keep the previous behaviour.
     public var squad: [Player] {
-        players.filter { $0.teamID == me.teamID }
+        let byTeam = players.filter { $0.teamID == me.teamID }
+        let confirmed = byTeam.filter { $0.squadListConfirmed == true }
+        return confirmed.isEmpty ? byTeam : confirmed
     }
 
     /// The club's other sides — reserves and age-group teams.
@@ -145,6 +152,7 @@ struct RawPlayer: Decodable {
     let pclub: String?        // 원소속 — 임대 중일 때만 존재
     let wage: UInt32, exp: UInt32, sq: Int, cflag: Int, team: UInt32
     let tt: Int?          // 팀 유형 — FMProbe 1.17 이전 덤프엔 없음
+    let sw: Int?          // 구단 스쿼드 명단으로 확인된 소속 — FMProbe 1.23 이전 덤프엔 없음
     let at: [Int], po: [Int], pers: [Int]
 }
 
@@ -176,6 +184,7 @@ extension Player {
             parentClub: r.pclub,
             teamID: r.team,
             teamKind: r.tt.flatMap(TeamKind.init(raw:)),
+            squadListConfirmed: r.sw.map { $0 != 0 },
             weeklyWage: r.wage == .max ? 0 : Int(r.wage),
             contractExpiry: FMDate(packed: r.exp),
             squadNumber: (r.sq == 255 || r.sq < 0) ? nil : r.sq,
