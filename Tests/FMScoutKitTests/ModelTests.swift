@@ -129,6 +129,9 @@ struct SnapshotTests {
 
 func makePlayer(
     id: UInt32 = 1,
+    firstName: String = "Test",
+    lastName: String = "Player",
+    commonName: String? = nil,
     teamID: UInt32 = 881,
     squadNumber: Int? = 10,
     league: String = "이탈리아 세리에 A",
@@ -148,7 +151,8 @@ func makePlayer(
     var attrs = [Int](repeating: rawAttributeValue, count: 55)
     for (a, v) in attributeOverrides { attrs[a.rawValue] = v }
     return Player(
-        id: id, firstName: "Test", lastName: "Player", commonName: nil, nationality: nationality,
+        id: id, firstName: firstName, lastName: lastName, commonName: commonName,
+        nationality: nationality,
         currentAbility: currentAbility, potentialAbility: potentialAbility,
         heightCM: 185, condition: 9000,
         currentReputation: 5000, worldReputation: 3000, homeReputation: 6000,
@@ -160,4 +164,66 @@ func makePlayer(
         rawAttributes: attrs, positionRatings: positionRatings,
         personalityValues: [Int](repeating: 12, count: 8)
     )
+}
+
+
+@Suite("이름 검색")
+struct NameSearchTests {
+    /// 한글화 툴을 돌린 세이브는 first/last가 라틴이고 common이 한글이다. 한 필드만 보면
+    /// 두 스크립트 중 정확히 하나에서만 검색이 된다.
+    @Test("같은 선수를 한글로도 라틴으로도 찾는다")
+    func bothScripts() {
+        let bremer = makePlayer(id: 1, firstName: "Gleison Bremer",
+                                lastName: "Silva Nascimento", commonName: "글레이송 브레메르")
+        #expect(bremer.matchesName("bremer"))
+        #expect(bremer.matchesName("Bremer"))
+        #expect(bremer.matchesName("브레메르"))
+        #expect(bremer.matchesName("글레이송"))
+        #expect(bremer.matchesName("Silva"))
+        #expect(!bremer.matchesName("locatelli"))
+        #expect(!bremer.matchesName(""))
+        #expect(!bremer.matchesName("   "))
+    }
+
+    /// ı는 i에 점을 뺀 글자가 아니라 별개 글자라 발음부호 접기로는 안 잡힌다.
+    /// 이걸 놓치면 "yildiz"로는 케난 일디즈를 영원히 못 찾는다.
+    @Test("발음부호와 독립 글자를 접는다")
+    func folding() {
+        // FM은 이름을 항상 쪼개지 않는다 — 일디즈는 first에 다 들어가고 last가 빈다.
+        let yildiz = makePlayer(id: 2, firstName: "Kenan Yıldız", lastName: "",
+                                commonName: "케난 일디즈")
+        #expect(yildiz.matchesName("yildiz"))
+        #expect(yildiz.matchesName("Yıldız"))
+        #expect(yildiz.matchesName("일디즈"))
+        #expect(yildiz.matchesName("kenan"))
+
+        let vlahovic = makePlayer(id: 3, firstName: "Dušan", lastName: "Vlahović",
+                                  commonName: "두샨 블라호비치")
+        #expect(vlahovic.matchesName("vlahovic"))
+        #expect(vlahovic.matchesName("Dusan"))
+        #expect(vlahovic.matchesName("블라호비치"))
+
+        #expect(Player.searchFold("Ødegaard") == "odegaard")
+        #expect(Player.searchFold("Conceição") == "conceicao")
+        // 한글은 그대로 통과해야 한다 — 접기가 자모를 건드리면 검색이 깨진다.
+        #expect(Player.searchFold("브레메르") == "브레메르")
+    }
+
+    /// 동명이인은 실제로 흔하다. 이름으로 한 명을 단정했다가 엉뚱한 선수를 보고한 적이 있어
+    /// 검색은 반드시 목록을 돌려주고, 확정은 UID로 한다.
+    @Test("동명이인은 전부 돌려준다")
+    func namesakes() {
+        let a = makePlayer(id: 10, lastName: "Conceição", commonName: "프란시스쿠 콘세이상",
+                           currentAbility: 152)
+        let b = makePlayer(id: 11, lastName: "Conceição", commonName: "마르셀루 콘세이상",
+                           currentAbility: 122)
+        let snap = Snapshot(me: ManagedTeam(manager: "t", club: "Juventus",
+                                            league: "이탈리아 세리에 A", teamID: 881),
+                            date: nil, players: [a, b])
+        let hits = snap.find(name: "콘세이상")
+        #expect(hits.count == 2)
+        #expect(hits.first?.id == 10)          // 능력치 순
+        #expect(snap.findOne(name: "콘세이상") == nil)
+        #expect(snap.findOne(name: "프란시스쿠")?.id == 10)
+    }
 }

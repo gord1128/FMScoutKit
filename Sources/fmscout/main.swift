@@ -10,7 +10,7 @@ let argv = Array(CommandLine.arguments.dropFirst())
 var positional = [String]()
 var i = 0
 while i < argv.count {
-    if argv[i] == "--as" { i += 2; continue }
+    if argv[i] == "--as" || argv[i] == "--find" { i += 2; continue }
     if !argv[i].hasPrefix("-") { positional.append(argv[i]) }
     i += 1
 }
@@ -54,6 +54,22 @@ if let i = CommandLine.arguments.firstIndex(of: "--as"),
         me: ManagedTeam(manager: "(가정)", club: wanted,
                         league: anchor.league ?? "", teamID: anchor.teamID),
         date: snapshot.date, players: snapshot.players)
+}
+
+// `--find <이름>`은 한글·라틴 어느 쪽으로 물어도 같은 선수를 찾아야 한다. 동명이인이 흔하므로
+// 하나로 좁히지 않고 후보를 전부 낸다 — 이름으로 단정했다가 엉뚱한 선수를 보고한 적이 있다.
+if let i = CommandLine.arguments.firstIndex(of: "--find"),
+   i + 1 < CommandLine.arguments.count {
+    let query = CommandLine.arguments[i + 1]
+    let hits = snapshot.find(name: query)
+    print("\n  \"\(query)\" — \(hits.count)명")
+    print("  " + String(repeating: "─", count: 82))
+    for p in hits {
+        let age = snapshot.age(of: p).map { "\($0)세" } ?? "?"
+        print("  \(pad(p.displayName, 22))\(pad(age, 6))\(pad(p.fullName, 34))"
+              + "CA\(String(format: "%3d", p.currentAbility))  \(p.club ?? "무소속")")
+    }
+    exit(hits.isEmpty ? 1 : 0)
 }
 
 let me = snapshot.me
