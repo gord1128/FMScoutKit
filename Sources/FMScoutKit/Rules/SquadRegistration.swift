@@ -1,0 +1,133 @@
+import Foundation
+
+/// Whether a squad — and a player you are thinking of signing — actually fits the competition's
+/// registration rules.
+///
+/// The point is to stop the scout recommending someone the club cannot register. A striker who
+/// would be the fourth non-EU player in a La Liga squad is not a signing, and the ranking should
+/// say so before the user falls in love with him.
+public struct SquadRegistration: Sendable {
+    public let rules: RegistrationRules
+    /// Senior players occupying a registered slot.
+    public let registered: [Player]
+    /// Players young enough that the competition does not make them register.
+    public let exempt: [Player]
+
+    public init(squad: [Player], rules: RegistrationRules, on date: FMDate) {
+        self.rules = rules
+        if let limit = rules.exemptUnderAge {
+            var senior = [Player](), young = [Player]()
+            for p in squad {
+                if let age = p.age(on: date), age < limit { young.append(p) } else { senior.append(p) }
+            }
+            self.registered = senior
+            self.exempt = young
+        } else {
+            self.registered = squad
+            self.exempt = []
+        }
+    }
+
+    // ── counts ──────────────────────────────────────────────────────────────
+
+    public var slotsUsed: Int { registered.count }
+    public var slotsFree: Int? { rules.squadCap.map { $0 - registered.count } }
+
+    /// Non-EU players in the registered squad.
+    ///
+    /// **An upper bound.** The dump carries one nationality per player, and FM tracks second
+    /// nationality separately — a Brazilian on an Italian passport is EU in the game and non-EU
+    /// here. Until the second-nationality field is located in memory, use this to flag a squad
+    /// worth checking, not to declare one illegal.
+    public var nonEUCount: Int {
+        registered.filter { !RegistrationRules.isEU($0.nationality) && $0.nationality != rules.nation }
+            .count
+    }
+    public var nonEUFree: Int? { rules.nonEULimit.map { $0 - nonEUCount } }
+
+    public var foreignCount: Int {
+        registered.filter { $0.nationality != rules.nation }.count
+    }
+    public var foreignFree: Int? { rules.foreignLimit.map { $0 - foreignCount } }
+
+    /// Players whose nationality matches the association.
+    ///
+    /// **An estimate, not the homegrown count.** Homegrown status is about where a player trained
+    /// between 15 and 21, which the dump does not carry — a Brazilian raised in a Portuguese
+    /// academy is homegrown and counted here as foreign, and a German who came up at Ajax is the
+    /// reverse. Treat it as a floor on the association-trained figure and label it as such
+    /// wherever it is shown.
+    public var domesticCount: Int {
+        registered.filter { $0.nationality == rules.nation }.count
+    }
+
+    // ── the question that matters ───────────────────────────────────────────
+
+    /// What signing this player would do to the registration position.
+    public func verdict(signing player: Player, on date: FMDate) -> Verdict {
+        if let limit = rules.exemptUnderAge, let age = player.age(on: date), age < limit {
+            return Verdict(fits: true, reasons: ["\(limit)세 미만이라 등록 슬롯을 쓰지 않음"])
+        }
+        var blocking = [String](), warnings = [String]()
+
+        if let free = slotsFree {
+            if free <= 0 {
+                blocking.append("등록 인원 \(rules.squadCap!)명이 이미 찼음 — 방출·임대로 자리를 비워야 함")
+            } else if free == 1 {
+                warnings.append("등록 슬롯이 하나 남음")
+            }
+        }
+        let foreign = player.nationality != rules.nation
+        if foreign, !RegistrationRules.isEU(player.nationality), let free = nonEUFree {
+            if free <= 0 {
+                blocking.append("비EU 쿼터 \(rules.nonEULimit!)명이 이미 찼음 (\(player.nationality ?? "?"))")
+            } else if free == 1 {
+                warnings.append("마지막 비EU 자리를 쓰게 됨")
+            }
+        }
+        if foreign, let free = foreignFree {
+            if free <= 0 {
+                blocking.append("외국인 등록 한도 \(rules.foreignLimit!)명이 이미 찼음")
+            } else if free == 1 {
+                warnings.append("마지막 외국인 자리를 쓰게 됨")
+            }
+        }
+        if foreign, !RegistrationRules.isEU(player.nationality),
+           let perSeason = rules.nonEUSigningsPerSeason {
+            warnings.append("비EU 신규 영입은 시즌당 \(perSeason)명까지 — 이미 쓴 자리를 확인할 것"
+                + " (2국적 보유 시 해당 없음)")
+        }
+        if foreign, let min = rules.homegrownMin, let cap = rules.squadCap {
+            let room = cap - min
+            if registered.count - domesticCount >= room {
+                warnings.append("홈그로운 \(min)명을 채우려면 비홈그로운은 \(room)명까지 — 이미 한계에 근접"
+                    + " (국적 기준 추정)")
+            }
+        }
+        return Verdict(fits: blocking.isEmpty, reasons: blocking + warnings)
+    }
+
+    public struct Verdict: Sendable {
+        public let fits: Bool
+        public let reasons: [String]
+    }
+
+    /// One-line status for a dashboard.
+    public var summary: String {
+        var parts = [String]()
+        if let cap = rules.squadCap { parts.append("등록 \(slotsUsed)/\(cap)") }
+        else { parts.append("등록 \(slotsUsed)명 (상한 없음)") }
+        if let cap = rules.nonEULimit {
+            // Over the quota almost always means the squad holds second passports the dump does
+            // not carry, not that the club is fielding an illegal side. Say which it is.
+            parts.append("비EU \(nonEUCount)/\(cap)" + (nonEUCount > cap ? " (2국적 미반영, 상한 추정)" : ""))
+        }
+        else if let n = rules.nonEUSigningsPerSeason {
+            parts.append("비EU 보유 \(nonEUCount)명 (신규 영입 시즌 \(n)명)")
+        }
+        if let cap = rules.foreignLimit { parts.append("외국인 \(foreignCount)/\(cap)") }
+        if let m = rules.homegrownMin { parts.append("자국 국적 \(domesticCount) (홈그로운 최소 \(m))") }
+        if !exempt.isEmpty { parts.append("면제 \(exempt.count)명") }
+        return parts.joined(separator: " · ")
+    }
+}

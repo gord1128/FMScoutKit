@@ -4,13 +4,21 @@ import FMScoutKit
 // Smoke-test harness for FMScoutKit: reads whatever FMProbe last wrote and prints the squad
 // the way the app will eventually talk about it. Deliberately never prints potential ability.
 
-let args = CommandLine.arguments.dropFirst()
-let url = args.first(where: { !$0.hasPrefix("-") }).map { URL(fileURLWithPath: $0) }
-    ?? DumpLoader.defaultURL
+// Strip flags and their values before looking for a dump path, or `--as "Gwangju FC"` gets
+// read as the file to open.
+let argv = Array(CommandLine.arguments.dropFirst())
+var positional = [String]()
+var i = 0
+while i < argv.count {
+    if argv[i] == "--as" { i += 2; continue }
+    if !argv[i].hasPrefix("-") { positional.append(argv[i]) }
+    i += 1
+}
+let url = positional.first.map { URL(fileURLWithPath: $0) } ?? DumpLoader.defaultURL
 
-let snapshot: Snapshot
+let loaded: Snapshot
 do {
-    snapshot = try DumpLoader.load(from: url)
+    loaded = try DumpLoader.load(from: url)
 } catch {
     FileHandle.standardError.write(Data("\(error)\n".utf8))
     exit(1)
@@ -28,6 +36,24 @@ func pad(_ s: String, _ n: Int) -> String {
 func money(_ v: Int) -> String {
     v >= 1_000_000 ? "£\(v / 1_000_000).\((v % 1_000_000) / 100_000)M"
         : v >= 1_000 ? "£\(v / 1_000)k" : "£\(v)"
+}
+
+// `--as <club>` re-runs the whole report from another club's point of view. Nothing here is
+// meant to be Juventus-specific, and the only way to know that is to be someone else.
+var snapshot = loaded
+if let i = CommandLine.arguments.firstIndex(of: "--as"),
+   i + 1 < CommandLine.arguments.count {
+    let wanted = CommandLine.arguments[i + 1]
+    guard let anchor = snapshot.players.first(where: {
+        $0.club == wanted && $0.teamKind?.isFirstTeam == true
+    }) else {
+        FileHandle.standardError.write(Data("'\(wanted)' 클럽의 1군 선수를 찾지 못했습니다\n".utf8))
+        exit(1)
+    }
+    snapshot = Snapshot(
+        me: ManagedTeam(manager: "(가정)", club: wanted,
+                        league: anchor.league ?? "", teamID: anchor.teamID),
+        date: snapshot.date, players: snapshot.players)
 }
 
 let me = snapshot.me
@@ -51,6 +77,21 @@ for p in squad.sorted(by: { ($0.squadNumber ?? 99) < ($1.squadNumber ?? 99) }) {
     print("  #\(no)  \(pad(p.displayName, 22)) \(pad(age, 6))"
           + "\(pad(best.role.koreanName, 22)) \(String(format: "%5.1f", best.score))"
           + "   CA\(String(format: "%3d", p.currentAbility))  \(money(p.weeklyWage))/주")
+}
+
+// ── registration ────────────────────────────────────────────────────────────
+// A recommendation the club cannot register is not a recommendation.
+if let rules = RegistrationRules[me.league], let today = snapshot.date {
+    let reg = SquadRegistration(squad: squad, rules: rules, on: today)
+    print("\n  등록 규정 — \(rules.league)")
+    print("  " + String(repeating: "─", count: 82))
+    print("  \(reg.summary)")
+    if let n = rules.note { print("  \(n)") }
+    if let free = reg.slotsFree, free < 0 {
+        print("  ⚠︎ 상한을 \(-free)명 초과 — 등록 전에 정리 필요")
+    }
+} else {
+    print("\n  등록 규정 — \(me.league): 수록된 규칙 없음 (제약 없이 평가)")
 }
 
 // ── loans ───────────────────────────────────────────────────────────────────
@@ -161,7 +202,7 @@ for p in mine {
 
 let world = snapshot.prospects(maxAge: 20, minimumProjectedPercentile: 90, limit: 10)
     .filter { $0.player.teamID != snapshot.me.teamID }
-print("\n  영입 후보 유망주 — 20세 이하, 세리에 A 상위 10% 예상")
+print("\n  영입 후보 유망주 — 20세 이하, \(me.league) 상위 10% 예상")
 print("  " + String(repeating: "─", count: 82))
 if world.isEmpty { print("  해당 없음") }
 for p in world {

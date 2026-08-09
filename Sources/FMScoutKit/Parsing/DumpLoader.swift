@@ -7,6 +7,13 @@ public struct ManagedTeam: Sendable, Hashable {
     public let club: String
     public let league: String
     public let teamID: UInt32
+
+    public init(manager: String, club: String, league: String, teamID: UInt32) {
+        self.manager = manager
+        self.club = club
+        self.league = league
+        self.teamID = teamID
+    }
 }
 
 /// A complete read of the loaded database at one moment.
@@ -16,6 +23,12 @@ public struct Snapshot: Sendable {
     /// global rather than deriving it, so this is exact rather than inferred from cohorts.
     public let date: FMDate?
     public let players: [Player]
+
+    public init(me: ManagedTeam, date: FMDate?, players: [Player]) {
+        self.me = me
+        self.date = date
+        self.players = players
+    }
 
     /// Age on the current in-game date. `nil` when either date is unknown.
     public func age(of player: Player) -> Int? {

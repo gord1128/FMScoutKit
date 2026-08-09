@@ -132,6 +132,7 @@ func makePlayer(
     teamID: UInt32 = 881,
     squadNumber: Int? = 10,
     league: String = "이탈리아 세리에 A",
+    nationality: String = "이탈리아",
     club: String = "Juventus",
     parentClub: String? = nil,
     currentAbility: Int = 150,
@@ -146,7 +147,7 @@ func makePlayer(
     var attrs = [Int](repeating: rawAttributeValue, count: 55)
     for (a, v) in attributeOverrides { attrs[a.rawValue] = v }
     return Player(
-        id: id, firstName: "Test", lastName: "Player", commonName: nil, nationality: "이탈리아",
+        id: id, firstName: "Test", lastName: "Player", commonName: nil, nationality: nationality,
         currentAbility: currentAbility, potentialAbility: potentialAbility,
         heightCM: 185, condition: 9000,
         currentReputation: 5000, worldReputation: 3000, homeReputation: 6000,
