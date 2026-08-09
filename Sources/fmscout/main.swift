@@ -53,6 +53,30 @@ for p in squad.sorted(by: { ($0.squadNumber ?? 99) < ($1.squadNumber ?? 99) }) {
           + "   CA\(String(format: "%3d", p.currentAbility))  \(money(p.weeklyWage))/주")
 }
 
+// ── loans ───────────────────────────────────────────────────────────────────
+// A position covered by a borrowed player is not really covered, and a player out on loan is
+// an asset the squad table never shows.
+let inbound = snapshot.loanedIn, outbound = snapshot.loanedOut
+if !inbound.isEmpty {
+    print("\n  임대 영입 \(inbound.count)명 — 계약 종료 시 빠져나감")
+    print("  " + String(repeating: "─", count: 82))
+    for p in inbound.sorted(by: { $0.currentAbility > $1.currentAbility }) {
+        let age = snapshot.age(of: p).map { "\($0)세" } ?? "?"
+        print("  \(pad(p.displayName, 22))\(pad(age, 7))CA\(String(format: "%3d", p.currentAbility))"
+              + "   ← \(p.parentClub ?? "?")")
+    }
+}
+if !outbound.isEmpty {
+    let useful = outbound.sorted { $0.currentAbility > $1.currentAbility }.prefix(8)
+    print("\n  임대 방출 \(outbound.count)명 — 상위 \(useful.count)명 (복귀·매각 판단 대상)")
+    print("  " + String(repeating: "─", count: 82))
+    for p in useful {
+        let age = snapshot.age(of: p).map { "\($0)세" } ?? "?"
+        print("  \(pad(p.displayName, 22))\(pad(age, 7))CA\(String(format: "%3d", p.currentAbility))"
+              + "   → \(p.club ?? "?")")
+    }
+}
+
 // ── leagues ─────────────────────────────────────────────────────────────────
 let table = LeagueTable(players: snapshot.players)
 if let mineLg = table[me.league] {

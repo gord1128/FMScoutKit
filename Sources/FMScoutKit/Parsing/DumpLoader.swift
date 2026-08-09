@@ -52,10 +52,17 @@ public struct Snapshot: Sendable {
         players.filter { $0.club == me.club }
     }
 
-    // Players the club owns but has loaned out are deliberately absent: FMProbe now reports a
-    // player at the club he actually turns out for, and the dump no longer carries the club his
-    // contract names. Listing them needs a parent-club field in the dump — worth adding when
-    // recall decisions matter, not before.
+    /// Players the club owns who are away playing for someone else. They are not available to
+    /// pick, but they are assets: recall them, extend them, or sell them.
+    public var loanedOut: [Player] {
+        players.filter { $0.parentClub == me.club }
+    }
+
+    /// Players in the squad on loan from elsewhere. Available now, gone at the end of the deal —
+    /// so a position they cover is not really covered.
+    public var loanedIn: [Player] {
+        squad.filter { $0.parentClub != nil }
+    }
 
     public func players(inLeague league: String) -> [Player] {
         players.filter { $0.league == league }
@@ -122,6 +129,7 @@ struct RawPlayer: Decodable {
     let rep: Int, wrep: Int, hrep: Int
     let gv: UInt32, xv: UInt32, dob: UInt32, fem: Int
     let club: String, code: String, lg: String, clubrep: Int
+    let pclub: String?        // 원소속 — 임대 중일 때만 존재
     let wage: UInt32, exp: UInt32, sq: Int, cflag: Int, team: UInt32
     let tt: Int?          // 팀 유형 — FMProbe 1.17 이전 덤프엔 없음
     let at: [Int], po: [Int], pers: [Int]
@@ -152,6 +160,7 @@ extension Player {
             clubCode: r.code.isEmpty ? nil : r.code,
             league: r.lg.isEmpty ? nil : r.lg,
             clubReputation: r.clubrep,
+            parentClub: r.pclub,
             teamID: r.team,
             teamKind: r.tt.flatMap(TeamKind.init(raw:)),
             weeklyWage: r.wage == .max ? 0 : Int(r.wage),

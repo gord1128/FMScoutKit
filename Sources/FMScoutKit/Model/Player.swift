@@ -31,6 +31,9 @@ public struct Player: Identifiable, Sendable {
     public let clubCode: String?
     public let league: String?
     public let clubReputation: Int
+    /// The club that owns his contract, when it is not the club he turns out for — which is
+    /// exactly what a loan is. `nil` for everyone else.
+    public let parentClub: String?
     public let teamID: UInt32
     /// What kind of side the player's team is. FM records this, so first team, reserves and
     /// youth never have to be inferred from wages or ability. `nil` for dumps written before
