@@ -68,6 +68,15 @@ public struct RegistrationRules: Sendable, Hashable {
     /// rather than through a training rule. Only Germany does this.
     public let nationalMin: Int?
 
+    /// Outfield players allowed inside ``squadCap``. La Liga's 25 includes at most 23 of them,
+    /// which is how it forces you to register goalkeepers.
+    public let outfieldMax: Int?
+    /// Youngest a player may be to appear at all. Ligue 1 bars anyone 16 or under — a floor, the
+    /// opposite of ``exemptUnderAge``, and the two must not be confused.
+    public let minimumAge: Int?
+    /// Which nationalities this competition treats as EU. Defaults to EU/EEA when `nil`, but most
+    /// leagues publish their own wider list and the difference decides real signings.
+    public let euEquivalent: Set<String>?
     /// Squad-wide cap on players from outside the EU/EEA. `nil` = none.
     public let nonEULimit: Int?
     /// How many non-EU players may be signed from abroad this season, which is not a fixed number
@@ -104,6 +113,8 @@ public struct RegistrationRules: Sendable, Hashable {
                 squadCap: Int? = nil, homegrownMin: Int? = nil,
                 clubTrainedMin: Int? = nil, homegrownIsMatchday: Bool = false,
                 nationalMin: Int? = nil,
+                outfieldMax: Int? = nil, minimumAge: Int? = nil,
+                euEquivalent: Set<String>? = nil,
                 nonEULimit: Int? = nil, nonEUSignings: NonEUSigningRule? = nil,
                 foreignLimit: Int? = nil, matchdayForeignLimit: Int? = nil,
                 foreignGoalkeeperMax: Int? = nil,
@@ -120,6 +131,9 @@ public struct RegistrationRules: Sendable, Hashable {
         self.clubTrainedMin = clubTrainedMin
         self.homegrownIsMatchday = homegrownIsMatchday
         self.nationalMin = nationalMin
+        self.outfieldMax = outfieldMax
+        self.minimumAge = minimumAge
+        self.euEquivalent = euEquivalent
         self.nonEULimit = nonEULimit
         self.nonEUSignings = nonEUSignings
         self.foreignLoansInMax = foreignLoansInMax
@@ -134,6 +148,13 @@ public struct RegistrationRules: Sendable, Hashable {
         self.confidence = confidence
         self.sources = sources
         self.note = note
+    }
+
+    /// Whether this competition gives the nationality EU treatment. Falls back to the bare EU/EEA
+    /// set for competitions whose own list has not been read off the game.
+    public func isEUEquivalent(_ nationality: String?) -> Bool {
+        guard let n = nationality else { return false }
+        return (euEquivalent ?? RegistrationRules.euEEA).contains(n)
     }
 
     /// Whether the competition counts this nationality as one of its own.
@@ -239,27 +260,46 @@ public extension RegistrationRules {
     }
 
     static let all: [RegistrationRules] = [
+        // 게임 화면 실측. 면제는 "21세 이하"이므로 경계는 22이지 21이 아니다. 아일랜드와
+        // 영국 해외영토가 국내 취급이라는 것도 화면에서만 알 수 있다.
         RegistrationRules(
             league: "잉글랜드 프리미어 리그", nation: "잉글랜드",
-            squadCap: 25, homegrownMin: 8, exemptUnderAge: 21,
-            confidence: .confirmed,
-            sources: ["premierleague.com 스쿼드 리스트 안내", "Transfermarkt 외국인 규정 조사",
-                      "Wikipedia: Homegrown Player Rule (England)"],
-            note: "실제 제약은 '홈그로운 8명 의무'가 아니라 '비홈그로운 17명 상한'이다 — "
-                + "홈그로운이 5명뿐이면 25명이 아니라 22명만 등록된다. "
-                + "U21(시즌 1월 1일 기준)은 무제한 추가 등록. 홈그로운은 국적이 아니라 "
-                + "21세 이전 잉글랜드·웨일스 클럽 등록 3년."),
+            alsoDomestic: Nations.britishAssociations.subtracting(["잉글랜드"])
+                .union(["아일랜드"]).union(Nations.britishOverseasTerritories),
+            squadCap: 25, homegrownMin: 8,
+            sameLeagueLoansInMax: 2,
+            exemptUnderAge: 22,
+            foreignLoansInMax: 6, loansAbroadMax: 6,
+            registrationWindows: [.init(6, 16, 9, 1), .init(1, 1, 2, 2)],
+            confidence: .inGame,
+            sources: ["FM26 인게임 대회 규정 화면 (프리미어 리그, 2026-08-09 확인)",
+                      "premierleague.com 스쿼드 리스트 안내"],
+            note: "선수단 최대 25명, 같은 국가에서 3년 훈련한 21세 이하 선수 최소 8명. "
+                + "21세 이하는 등록 없이 자동 출전. 국내로 인정하는 지역은 영국·아일랜드 "
+                + "전체와 영국 해외영토이며, 2021년 1월 1일 이전 계약 시작한 EU 선수도 "
+                + "비외국인으로 본다. 외국인 영입에는 취업 비자 점수제(국가대표 출전·리그 명성 "
+                + "등)가 걸리므로 등록 여유가 있어도 영입 자체가 막힐 수 있다. "
+                + "자국 리그 선수 장기 임대는 동시 2명·시즌 4명, 같은 팀에서는 시즌 1명."),
 
         // 홈그로운 8명은 넣지 않는다. Transfermarkt와 Goal 모두 라리가에 국내 홈그로운
         // 쿼터가 없다고 하며, FM 커뮤니티 목록의 "8명"은 UEFA List A 규정과 혼동된 값이다.
+        // 게임 화면 실측. 홈그로운 항목이 없다는 것이 화면으로 확인됐다 — 웹 근거로 지웠던
+        // 판단이 맞았다. 면제 연령은 화면에서 확인하지 못해 비워 둔다(있다면 더 여유로워진다).
         RegistrationRules(
             league: "스페인 프리메라 디비전", nation: "스페인",
-            squadCap: 25, nonEULimit: 3, exemptUnderAge: 23,
-            confidence: .confirmed,
-            sources: ["LaLiga 규정 제22조 (Cholismo Lab 정리)", "Transfermarkt 외국인 규정 조사",
-                      "Goal.com 라리가 비EU 해설"],
-            note: "비EU 3명은 1군 등록 기준이고 3명이 동시에 뛸 수 있다 — 경기 명단 제한이 아니다. "
-                + "국내 홈그로운 쿼터는 없다. 23세 면제는 필리알(B팀) 등록 선수 규정의 근사치."),
+            squadCap: 25, outfieldMax: 23,
+            euEquivalent: Nations.laLigaEUEquivalent,
+            nonEULimit: 3,
+            foreignLoansInMax: 6, loansAbroadMax: 6,
+            registrationWindows: [.init(7, 1, 9, 1), .init(12, 30, 1, 29)],
+            confidence: .inGame,
+            sources: ["FM26 인게임 대회 규정 화면 (라리가, 2026-08-09 확인)",
+                      "LaLiga 규정 제22조 (Cholismo Lab 정리)"],
+            note: "선수단 최대 25명(필드 선수 23명), 비EU 최대 3명. 국내 홈그로운 쿼터 없음. "
+                + "'EU 대우 국가'가 EU·EFTA를 훨씬 넘어 ACP(아프리카·카리브·태평양) 전체와 "
+                + "러시아·세르비아·모로코·튀니지·알제리·우크라이나·튀르크어권 등을 포함하므로 "
+                + "국적만으로 비EU를 세면 크게 과대 계상된다. 장기 부상(150일 이상) 등록 선수는 "
+                + "대체 가능하고 FA는 언제든 등록된다. 면제 연령은 화면에서 확인하지 못했다."),
 
         // 게임 내 대회 규정 화면에서 직접 읽었다 (2026-08-09 세이브). 25/8/4는 공개 자료와
         // 일치했지만 비EU는 "시즌 2명 고정"이 아니라 보유 인원별 차등이었고, 면제 연령도
@@ -288,23 +328,37 @@ public extension RegistrationRules {
 
         // 홈그로운·정원 상한은 넣지 않는다. LFP는 2016년에 홈그로운 쿼터 도입을 "검토"했을
         // 뿐 시행하지 않았고, 25인 상한을 확인해 주는 독립 출처가 없다.
+        // 게임 화면 실측. 비EU 4명은 맞았고 홈그로운이 없다는 것도 맞았지만, 정원은 "없음"이
+        // 아니라 99명이었고 연령 규정은 면제가 아니라 하한(16세 이하 출전 불가)이었다.
         RegistrationRules(
             league: "프랑스 리그 1 맥도날드", nation: "프랑스",
+            squadCap: 99, minimumAge: 17,
+            euEquivalent: Nations.ligue1EUEquivalent,
             nonEULimit: 4,
-            confidence: .confirmed,
-            sources: ["Transfermarkt 외국인 규정 조사", "Cholismo Lab 빅5 비EU 정리"],
-            note: "비EU 4명. 단 코토누 협정에 따라 ACP(아프리카·카리브·태평양) 국적 선수는 "
-                + "쿼터에서 빠지므로 국적만으로 센 수치는 과대 계상된다. "
-                + "국내 홈그로운 쿼터·등록 정원 상한은 확인되지 않았다."),
+            sameLeagueLoansInMax: 2,
+            foreignLoansInMax: 6, loansAbroadMax: 6,
+            registrationWindows: [.init(7, 1, 2, 2)],
+            confidence: .inGame,
+            sources: ["FM26 인게임 대회 규정 화면 (리그 1, 2026-08-09 확인)",
+                      "Transfermarkt 외국인 규정 조사"],
+            note: "비EU 최대 4명, 선수단 최대 99명, 홈그로운 쿼터 없음. 16세 이하는 출전 불가. "
+                + "'EU 대우 국가'에 ACP 전체·프랑스 해외영토 전체·벨라루스·오세아니아"
+                + "(뉴질랜드 제외)가 들어가 라리가 목록과도 다르다 — 국적만으로 비EU를 세면 "
+                + "안 된다. 임대는 시즌 5명까지 영입, 같은 팀에서 시즌 2명, 국내 임대 방출 7명."),
 
+        // 게임 화면 실측. DFL 공식 값(독일 국적 12 / 로컬 8 / 자체 4)이 그대로 들어가 있고,
+        // 정원은 "없음"이 아니라 99명이었다.
         RegistrationRules(
             league: "독일 분데스리가", nation: "독일",
-            homegrownMin: 8, clubTrainedMin: 4, nationalMin: 12,
-            confidence: .confirmed,
-            sources: ["DFL 공식 'Local Player Rule' (dfl.de)", "Transfermarkt 외국인 규정 조사"],
-            note: "등록 정원·외국인 상한 없음. 독일 국적 계약 선수 최소 12명, "
-                + "로컬 플레이어 8명(그중 자체 육성 4명). 로컬 플레이어는 국적이 아니라 "
-                + "15~21세 사이 해당 클럽 등록 3년 기준."),
+            squadCap: 99, homegrownMin: 8, clubTrainedMin: 4, nationalMin: 12,
+            foreignLoansInMax: 6, loansAbroadMax: 6,
+            registrationWindows: [.init(7, 1, 9, 1), .init(1, 1, 2, 2)],
+            confidence: .inGame,
+            sources: ["FM26 인게임 대회 규정 화면 (분데스리가, 2026-08-09 확인)",
+                      "DFL 공식 'Local Player Rule' (dfl.de)"],
+            note: "선수단 최대 99명, 외국인 상한 없음. 독일 국적 선수 최소 12명, "
+                + "같은 국가에서 3년 훈련한 15~21세 선수 8명, 그중 자체 육성 4명. "
+                + "로컬 플레이어는 국적이 아니라 15~21세 사이 클럽 등록 3년 기준이다."),
 
         // 첫 판에서 25인 리스트 + 홈그로운 10명으로 적었는데 둘 다 틀렸다. 포르투갈 규정은
         // 경기 명단 기준이고, 10명은 B팀을 운영하는 클럽에만 해당한다.
@@ -316,12 +370,17 @@ public extension RegistrationRules {
             note: "외국인 상한 없음. 경기 명단에 국내 육성 선수 8명 — B팀을 운영하는 클럽은 10명. "
                 + "등록 정원 상한은 확인되지 않았다."),
 
+        // 게임 화면에 "선수 명단 등록" 블록이 아예 없다 — 값이 비어서가 아니라 규정 자체가
+        // 없다는 뜻이다. 없음을 확인한 것도 확인이다.
         RegistrationRules(
             league: "네덜란드 VriendenLoterij 에레디비시", nation: "네덜란드",
-            confidence: .confirmed,
-            sources: ["Transfermarkt 외국인 규정 조사", "네덜란드 노동허가 규정 (Everaert Advocaten)"],
-            note: "인원·외국인·홈그로운 상한 모두 없음. 비EU 선수는 쿼터가 아니라 "
-                + "최저 연봉 기준을 충족해야 노동허가가 나온다."),
+            foreignLoansInMax: 6, loansAbroadMax: 6,
+            confidence: .inGame,
+            sources: ["FM26 인게임 대회 규정 화면 (에레디비시, 2026-08-09 확인 — 등록 규정 항목 없음)",
+                      "Transfermarkt 외국인 규정 조사"],
+            note: "등록 인원·외국인·홈그로운 상한이 모두 없다 — 규정 화면에 '선수 명단 등록' "
+                + "항목 자체가 나오지 않는다. 이적 시장은 6/9~9/1(국내 이적만), 7/1~9/1, "
+                + "1/1~2/2이며 이는 등록 기간이 아니라 이적 기간이다."),
 
         // 게임 내 규정 화면에서 직접 읽었다 (2026-08-09 세이브). SI 버그 리포트가 맞았다:
         // FM26은 2026년 쿼터 폐지를 반영하지 않고 옛 규정(외국인 6명 등록, 외국인 GK 금지)을

@@ -41,7 +41,7 @@ public struct SquadRegistration: Sendable {
     /// worth checking, not to declare one illegal.
     public var nonEUCount: Int {
         registered.filter {
-            !RegistrationRules.isEU($0.nationality) && !rules.isDomestic($0.nationality)
+            !rules.isEUEquivalent($0.nationality) && !rules.isDomestic($0.nationality)
         }.count
     }
     public var nonEUFree: Int? { rules.nonEULimit.map { $0 - nonEUCount } }
@@ -50,7 +50,7 @@ public struct SquadRegistration: Sendable {
     /// when it decides how many more you may bring in.
     public var nonEUOwnedCount: Int {
         registered.filter {
-            !RegistrationRules.isEU($0.nationality) && !rules.isDomestic($0.nationality)
+            !rules.isEUEquivalent($0.nationality) && !rules.isDomestic($0.nationality)
                 && $0.parentClub == nil
         }.count
     }
@@ -103,7 +103,7 @@ public struct SquadRegistration: Sendable {
             blocking.append(cap == 0 ? "이 리그는 외국인 골키퍼를 등록할 수 없다"
                 : "외국인 골키퍼 \(cap)명 한도가 찼음")
         }
-        if foreign, !RegistrationRules.isEU(player.nationality), let free = nonEUFree {
+        if foreign, !rules.isEUEquivalent(player.nationality), let free = nonEUFree {
             if free <= 0 {
                 blocking.append("비EU 쿼터 \(rules.nonEULimit!)명이 이미 찼음 (\(player.nationality ?? "?"))")
             } else if free == 1 {
@@ -117,7 +117,7 @@ public struct SquadRegistration: Sendable {
                 warnings.append("마지막 외국인 자리를 쓰게 됨")
             }
         }
-        if foreign, !RegistrationRules.isEU(player.nationality), let rule = rules.nonEUSignings {
+        if foreign, !rules.isEUEquivalent(player.nationality), let rule = rules.nonEUSignings {
             let nat = player.nationality ?? "?"
             if rule.firstSigningExemptNations.contains(nat) {
                 warnings.append("\(nat) 국적은 해외에서 처음 영입하는 한 명에 한해 비EU 쿼터에서 빠짐 "

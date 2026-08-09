@@ -49,11 +49,11 @@ struct RegistrationRulesTests {
     /// 검증(Transfermarkt·리그 공식·Goal)으로 잡은 값들을 여기에 고정해 되돌아가지 않게 한다.
     @Test("교차 검증으로 정정된 항목")
     func crossChecked() {
-        // 라리가·리그1에는 국내 홈그로운 쿼터가 없다. UEFA List A 규정과 혼동한 값이었다.
+        // 라리가·리그1에는 국내 홈그로운 쿼터가 없다 — 게임 화면으로도 확인됐다.
         #expect(RegistrationRules["스페인 프리메라 디비전"]!.homegrownMin == nil)
         #expect(RegistrationRules["프랑스 리그 1 맥도날드"]!.homegrownMin == nil)
-        // LFP는 25인 상한을 확인해 주는 출처가 없다 — 없는 제약을 만들어 영입을 막지 않는다.
-        #expect(RegistrationRules["프랑스 리그 1 맥도날드"]!.squadCap == nil)
+        // 다만 "정원 없음"은 틀렸다 — 게임은 99명으로 적어 둔다.
+        #expect(RegistrationRules["프랑스 리그 1 맥도날드"]!.squadCap == 99)
         // 포르투갈은 경기 명단 기준 8명이고, 25인 리스트 규정이 아니다.
         let porto = RegistrationRules["포르투갈 프리메라 리가"]!
         #expect(porto.homegrownMin == 8)
@@ -65,7 +65,7 @@ struct RegistrationRulesTests {
         #expect(serieA.clubTrainedMin == 4)
         // 분데스리가만 국적 자체를 요구한다 (DFL 공식 확인).
         #expect(RegistrationRules["독일 분데스리가"]!.nationalMin == 12)
-        #expect(RegistrationRules["독일 분데스리가"]!.squadCap == nil)
+        #expect(RegistrationRules["독일 분데스리가"]!.squadCap == 99)
     }
 
     /// 게임 내 규정 화면(2026-08-09 세이브)에서 직접 읽은 값. 바깥 자료 요약은 비EU를
@@ -102,7 +102,67 @@ struct RegistrationRulesTests {
         #expect(r.registrationOpen(on: FMDate(packed: 2026 << 16 | 300)!) == false)  // 10월 27일
         #expect(r.registrationOpen(on: FMDate(packed: 2026 << 16 | 20)!) == true)    // 1월 20일
         // 규정을 안 적어둔 리그는 판단하지 않는다.
-        #expect(RegistrationRules["독일 분데스리가"]!.registrationOpen(on: today) == nil)
+        #expect(RegistrationRules["네덜란드 VriendenLoterij 에레디비시"]!
+            .registrationOpen(on: today) == nil)
+    }
+
+    /// 리그마다 "EU 대우 국가" 목록이 다르다. 이걸 하나로 합치면 세네갈 공격수가 라리가에서
+    /// 쿼터를 쓰는 것으로 잘못 계산되고, 실제로는 쓰지 않는다.
+    @Test("EU 대우 목록은 리그마다 다르다")
+    func euTreatmentIsPerLeague() {
+        let laLiga = RegistrationRules["스페인 프리메라 디비전"]!
+        let ligue1 = RegistrationRules["프랑스 리그 1 맥도날드"]!
+
+        // ACP는 두 리그 모두 EU 대우 — 코토누 협정.
+        for n in ["세네갈", "나이지리아", "가나", "코트디부아르", "자메이카"] {
+            #expect(laLiga.isEUEquivalent(n), "라리가에서 \(n)")
+            #expect(ligue1.isEUEquivalent(n), "리그1에서 \(n)")
+        }
+        // 남미는 어느 쪽에서도 EU가 아니다 — 이게 진짜 쿼터 대상이다.
+        for n in ["브라질", "아르헨티나", "우루과이", "콜롬비아"] {
+            #expect(!laLiga.isEUEquivalent(n))
+            #expect(!ligue1.isEUEquivalent(n))
+        }
+        // 갈리는 지점: 리그1만 벨라루스와 프랑스 해외영토를 넣고,
+        // 라리가만 튀르크어 사용국기구를 통째로 넣어 투르크메니스탄이 포함된다.
+        #expect(ligue1.isEUEquivalent("벨라루스"))
+        #expect(!laLiga.isEUEquivalent("벨라루스"))
+        #expect(ligue1.isEUEquivalent("마르티니크"))
+        #expect(laLiga.isEUEquivalent("투르크메니스탄"))
+        #expect(!ligue1.isEUEquivalent("투르크메니스탄"))
+        // 브렉시트는 두 리그 모두에 적용된다.
+        #expect(!laLiga.isEUEquivalent("잉글랜드"))
+        #expect(!ligue1.isEUEquivalent("잉글랜드"))
+        // 목록을 읽지 않은 리그는 좁은 EU/EEA로 되돌아간다.
+        #expect(RegistrationRules["이탈리아 세리에 A"]!.euEquivalent == nil)
+        #expect(!RegistrationRules["이탈리아 세리에 A"]!.isEUEquivalent("세네갈"))
+    }
+
+    /// 프리미어 리그는 아일랜드와 영국 해외영토까지 국내로 친다.
+    @Test("프리미어 리그의 국내 인정 범위와 면제 연령")
+    func premierLeagueDomestic() {
+        let r = RegistrationRules["잉글랜드 프리미어 리그"]!
+        #expect(r.confidence == .inGame)
+        #expect(r.exemptUnderAge == 22)          // "21세 이하 자동 출전"
+        #expect(r.isDomestic("아일랜드"))
+        #expect(r.isDomestic("웨일스"))
+        #expect(r.isDomestic("지브롤터"))
+        #expect(!r.isDomestic("프랑스"))
+    }
+
+    /// 리그 1의 연령 규정은 면제가 아니라 하한이다. 둘을 헷갈리면 유망주를 통째로 놓친다.
+    @Test("리그 1은 면제가 아니라 출전 연령 하한을 둔다")
+    func ligue1HasFloorNotExemption() {
+        let r = RegistrationRules["프랑스 리그 1 맥도날드"]!
+        #expect(r.minimumAge == 17)
+        #expect(r.exemptUnderAge == nil)
+    }
+
+    @Test("라리가는 필드 선수 상한을 따로 둔다")
+    func laLigaOutfieldCap() {
+        let r = RegistrationRules["스페인 프리메라 디비전"]!
+        #expect(r.squadCap == 25)
+        #expect(r.outfieldMax == 23)
     }
 
     @Test("모든 항목은 출처를 갖는다")
@@ -133,11 +193,17 @@ struct SquadRegistrationTests {
         }
     }
 
+    /// 라리가는 게임 화면에서 면제 연령을 확인하지 못해 비워 뒀으므로, 면제 동작은 실제로
+    /// 면제가 확인된 프리미어 리그(21세 이하)로 검증한다.
     @Test("면제 연령 미만은 슬롯을 쓰지 않는다")
     func exemption() {
-        let rules = RegistrationRules["스페인 프리메라 디비전"]!   // U23 면제
-        var squad = laLigaSquad(seniors: 20, nonEU: 0)
-        squad.append(makePlayer(id: 99, league: "스페인 프리메라 디비전", birthDate: born(2008)))
+        let rules = RegistrationRules["잉글랜드 프리미어 리그"]!   // 21세 이하 면제
+        var squad = (0..<20).map { i in
+            makePlayer(id: UInt32(i), league: "잉글랜드 프리미어 리그",
+                       nationality: "잉글랜드", birthDate: born(1996))
+        }
+        squad.append(makePlayer(id: 99, league: "잉글랜드 프리미어 리그",
+                                nationality: "잉글랜드", birthDate: born(2008)))
         let reg = SquadRegistration(squad: squad, rules: rules, on: today)
         #expect(reg.slotsUsed == 20)
         #expect(reg.exempt.count == 1)
@@ -199,11 +265,18 @@ struct SquadRegistrationTests {
         #expect(v.reasons.contains { $0.contains("시즌") })     // 다만 경고는 남는다
     }
 
-    @Test("면제 연령 선수는 어떤 쿼터도 쓰지 않는다")
+    @Test("면제 연령 선수는 정원이 차 있어도 들어간다")
     func youngSigningAlwaysFits() {
-        let rules = RegistrationRules["스페인 프리메라 디비전"]!
-        let reg = SquadRegistration(squad: laLigaSquad(seniors: 25, nonEU: 3), rules: rules, on: today)
-        let wonderkid = makePlayer(id: 700, nationality: "브라질", birthDate: born(2009))  // 17세
+        let rules = RegistrationRules["잉글랜드 프리미어 리그"]!
+        let squad = (0..<25).map { i in
+            makePlayer(id: UInt32(i), league: "잉글랜드 프리미어 리그",
+                       nationality: "잉글랜드", birthDate: born(1996))
+        }
+        let reg = SquadRegistration(squad: squad, rules: rules, on: today)
+        #expect(reg.slotsFree == 0)
+        let senior = makePlayer(id: 700, nationality: "브라질", birthDate: born(1996))
+        #expect(!reg.verdict(signing: senior, on: today).fits)
+        let wonderkid = makePlayer(id: 701, nationality: "브라질", birthDate: born(2009))  // 17세
         #expect(reg.verdict(signing: wonderkid, on: today).fits)
     }
 
