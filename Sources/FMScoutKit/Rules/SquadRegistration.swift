@@ -97,12 +97,22 @@ public struct SquadRegistration: Sendable {
             warnings.append("비EU 신규 영입은 시즌당 \(perSeason)명까지 — 이미 쓴 자리를 확인할 것"
                 + " (2국적 보유 시 해당 없음)")
         }
-        if foreign, let min = rules.homegrownMin, let cap = rules.squadCap {
+        if foreign, !rules.homegrownIsMatchday, let min = rules.homegrownMin,
+           let cap = rules.squadCap {
             let room = cap - min
             if registered.count - domesticCount >= room {
                 warnings.append("홈그로운 \(min)명을 채우려면 비홈그로운은 \(room)명까지 — 이미 한계에 근접"
                     + " (국적 기준 추정)")
             }
+        }
+        if foreign, let min = rules.nationalMin, domesticCount <= min {
+            warnings.append("\(rules.nation) 국적 \(min)명 요건 — 현재 \(domesticCount)명이라 여유가 없음")
+        }
+        // 출처가 흔들리는 규칙은 경고까지만 한다. FM이 다르게 모델링하는 리그에서 실제로는
+        // 가능한 영입을 막아버리는 쪽이, 놓치는 쪽보다 나쁘다.
+        if !rules.mayBlock {
+            return Verdict(fits: true, reasons: blocking.map { "\($0) — 규정 출처 불확실, 게임 내 확인 필요" }
+                + warnings)
         }
         return Verdict(fits: blocking.isEmpty, reasons: blocking + warnings)
     }
@@ -126,7 +136,11 @@ public struct SquadRegistration: Sendable {
             parts.append("비EU 보유 \(nonEUCount)명 (신규 영입 시즌 \(n)명)")
         }
         if let cap = rules.foreignLimit { parts.append("외국인 \(foreignCount)/\(cap)") }
-        if let m = rules.homegrownMin { parts.append("자국 국적 \(domesticCount) (홈그로운 최소 \(m))") }
+        if let m = rules.homegrownMin {
+            let scope = rules.homegrownIsMatchday ? "경기 명단" : "등록"
+            parts.append("자국 국적 \(domesticCount) (\(scope) 홈그로운 최소 \(m))")
+        }
+        if let m = rules.nationalMin { parts.append("\(rules.nation) 국적 \(domesticCount)/\(m)") }
         if !exempt.isEmpty { parts.append("면제 \(exempt.count)명") }
         return parts.joined(separator: " · ")
     }

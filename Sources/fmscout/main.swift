@@ -83,10 +83,16 @@ for p in squad.sorted(by: { ($0.squadNumber ?? 99) < ($1.squadNumber ?? 99) }) {
 // A recommendation the club cannot register is not a recommendation.
 if let rules = RegistrationRules[me.league], let today = snapshot.date {
     let reg = SquadRegistration(squad: squad, rules: rules, on: today)
-    print("\n  등록 규정 — \(rules.league)")
+    let mark = switch rules.confidence {
+    case .confirmed: "교차 검증됨"
+    case .single: "단일 출처"
+    case .uncertain: "확인 필요 — 게임 내 규정 화면 대조 권장"
+    }
+    print("\n  등록 규정 — \(rules.league)   [\(mark)]")
     print("  " + String(repeating: "─", count: 82))
     print("  \(reg.summary)")
     if let n = rules.note { print("  \(n)") }
+    print("  출처: \(rules.sources.joined(separator: " / "))")
     if let free = reg.slotsFree, free < 0 {
         print("  ⚠︎ 상한을 \(-free)명 초과 — 등록 전에 정리 필요")
     }

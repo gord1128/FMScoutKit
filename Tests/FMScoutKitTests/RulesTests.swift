@@ -44,6 +44,44 @@ struct RegistrationRulesTests {
         // 리그 1이 라리가보다 한 자리 많다 — 두 값을 가르는 기준점.
         #expect(RegistrationRules["프랑스 리그 1 맥도날드"]!.nonEULimit == 4)
     }
+
+    /// 1차 테이블이 단일 FM 커뮤니티 목록만 보고 만든 탓에 네 리그가 틀렸다. 외부 교차
+    /// 검증(Transfermarkt·리그 공식·Goal)으로 잡은 값들을 여기에 고정해 되돌아가지 않게 한다.
+    @Test("교차 검증으로 정정된 항목")
+    func crossChecked() {
+        // 라리가·리그1에는 국내 홈그로운 쿼터가 없다. UEFA List A 규정과 혼동한 값이었다.
+        #expect(RegistrationRules["스페인 프리메라 디비전"]!.homegrownMin == nil)
+        #expect(RegistrationRules["프랑스 리그 1 맥도날드"]!.homegrownMin == nil)
+        // LFP는 25인 상한을 확인해 주는 출처가 없다 — 없는 제약을 만들어 영입을 막지 않는다.
+        #expect(RegistrationRules["프랑스 리그 1 맥도날드"]!.squadCap == nil)
+        // 포르투갈은 경기 명단 기준 8명이고, 25인 리스트 규정이 아니다.
+        let porto = RegistrationRules["포르투갈 프리메라 리가"]!
+        #expect(porto.homegrownMin == 8)
+        #expect(porto.homegrownIsMatchday)
+        #expect(porto.squadCap == nil)
+        // 세리에 A는 8명 중 4명이 자체 유스 — 4+4가 아니라 부분집합이다.
+        let serieA = RegistrationRules["이탈리아 세리에 A"]!
+        #expect(serieA.homegrownMin == 8)
+        #expect(serieA.clubTrainedMin == 4)
+        // 분데스리가만 국적 자체를 요구한다 (DFL 공식 확인).
+        #expect(RegistrationRules["독일 분데스리가"]!.nationalMin == 12)
+        #expect(RegistrationRules["독일 분데스리가"]!.squadCap == nil)
+    }
+
+    @Test("모든 항목은 출처를 갖는다")
+    func everyEntryIsSourced() {
+        for r in RegistrationRules.all {
+            #expect(!r.sources.isEmpty, "\(r.league)에 출처가 없다")
+        }
+    }
+
+    /// FM이 다르게 모델링한다고 보고된 리그는 경고만 하고 영입을 막지 않는다.
+    @Test("출처가 불확실한 리그는 영입을 막지 못한다")
+    func uncertainNeverBlocks() {
+        #expect(RegistrationRules["한국 하나은행 K리그 1"]!.confidence == .uncertain)
+        #expect(!RegistrationRules["한국 하나은행 K리그 1"]!.mayBlock)
+        #expect(RegistrationRules["잉글랜드 프리미어 리그"]!.mayBlock)
+    }
 }
 
 @Suite("스쿼드 등록")
