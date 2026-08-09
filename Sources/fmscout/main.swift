@@ -166,6 +166,45 @@ if let mineLg = table[me.league] {
     }
 }
 
+// ── transfer plan ───────────────────────────────────────────────────────────
+// 포지션 진단이 "어디가 부족한가"라면 이 보드는 "그래서 무엇을 할 것인가"다.
+let plan = TransferPlan(snapshot: snapshot)
+print("\n  이적 계획 — \(plan.scope.label) 기준")
+print("  " + String(repeating: "─", count: 82))
+for verdict in TransferPlan.Verdict.allCases {
+    let group = plan.players(verdict)
+    guard !group.isEmpty else { continue }
+    print("\n  [\(verdict.koreanName)] \(group.count)명")
+    for e in group {
+        let age = e.age.map { "\($0)세" } ?? "?"
+        let growth = e.growth.map { String(format: " ↗%.1f", $0) } ?? ""
+        print("   \(pad(e.player.displayName, 20))\(pad(age, 6))"
+              + "\(pad(e.role.koreanName, 20))\(String(format: "%5.1f", e.score))\(pad(growth, 7))"
+              + String(format: "%3.0f%%", e.percentile) + "   \(e.reasons.first ?? "")")
+        for r in e.reasons.dropFirst() { print("   \(pad("", 20))\(r)") }
+    }
+}
+
+if !plan.incoming.isEmpty {
+    print("\n  [영입 후보]")
+    if plan.needsOutgoingBeforeIncoming {
+        print("   ⚠︎ 등록 정원이 찼다 — 영입하려면 먼저 자리를 비워야 한다")
+    }
+    for t in plan.incoming {
+        let age = t.age.map { "\($0)세" } ?? "?"
+        let growth = t.projected.map { String(format: " ↗%.1f", $0 - t.score) } ?? ""
+        let reg = t.canRegister ? "" : "  ✘ 등록 불가"
+        let covers = t.positions.map(\.koreanName).joined(separator: "·")
+        print("   \(pad(t.player.displayName, 20))\(pad(age, 6))"
+              + "\(pad(t.player.club ?? "무소속", 26))\(String(format: "%5.1f", t.score))"
+              + "\(pad(growth, 7))" + String(format: "+%.1f", t.improvement)
+              + (t.monthsLeftOnContract.map { $0 <= 12 ? "  계약 \($0)개월" : "" } ?? "") + reg)
+        print("   \(pad("", 20))\(covers) — \(t.role.koreanName)"
+              + (t.positions.count > 1 ? "  · 한 명으로 \(t.positions.count)자리 해결" : ""))
+        for r in (t.registration?.reasons ?? []) { print("   \(pad("", 20))\(r)") }
+    }
+}
+
 // ── position by position ────────────────────────────────────────────────────
 // Two scopes, because they answer different questions: the league says "am I good", the
 // peer group says "am I good enough to beat the clubs I am racing".

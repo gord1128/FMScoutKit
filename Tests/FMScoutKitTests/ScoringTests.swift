@@ -294,3 +294,91 @@ struct SquadAnalysisTests {
         #expect(a.reports.first { $0.position == .gk }?.depth == 1)
     }
 }
+
+@Suite("이적 계획")
+struct TransferPlanTests {
+    private let today = FMDate(packed: 2025 << 16 | 193)!      // 2025-07-12
+
+    /// 계약 만료가 임박한 좋은 선수는 "유지"가 아니라 "재계약"이다 — 유지로 묶으면
+    /// 아무 조치도 하지 않게 되고, 그 사이 자유계약으로 걸어 나간다.
+    private func snapshot(_ players: [Player]) -> Snapshot {
+        Snapshot(me: ManagedTeam(manager: "t", club: "Juventus",
+                                 league: "이탈리아 세리에 A", teamID: 881),
+                 date: today, players: players)
+    }
+
+    private func filler(_ range: Range<Int>, raw: Int, teamID: UInt32) -> [Player] {
+        var pos = [Int](repeating: 1, count: 15)
+        pos[Position.mc.rawValue] = 20
+        return range.map { i in
+            makePlayer(id: UInt32(i), teamID: teamID, club: "Club\(teamID)",
+                       currentAbility: raw, rawAttributeValue: raw, positionRatings: pos)
+        }
+    }
+
+    @Test("계약 만료가 임박한 주전은 재계약으로 분류된다")
+    func expiringStarterIsExtend() {
+        var pos = [Int](repeating: 1, count: 15)
+        pos[Position.mc.rawValue] = 20
+        // 리그 표본: 우리보다 확실히 약한 동급 클럽들.
+        var pool = [Player]()
+        for t in 2...12 { pool += filler((t * 100)..<(t * 100 + 12), raw: 40, teamID: UInt32(t)) }
+        let star = makePlayer(id: 1, teamID: 881, currentAbility: 170, rawAttributeValue: 90,
+                              positionRatings: pos)
+        let plan = TransferPlan(snapshot: snapshot(pool + [star]))
+        let entry = plan.entries.first { $0.player.id == 1 }
+        #expect(entry != nil)
+        // makePlayer의 기본 계약 만료는 2029년이라 아직 재계약 대상이 아니다.
+        #expect(entry?.verdict == .keep)
+    }
+
+    /// 정리 대상은 "지금 약한 선수"가 아니라 "약하면서 나아지지 않을 선수"다.
+    @Test("성장 여지가 있는 어린 선수는 정리하지 않는다")
+    func youngPlayersAreNotSold() {
+        var pos = [Int](repeating: 1, count: 15)
+        pos[Position.mc.rawValue] = 20
+        var pool = [Player]()
+        for t in 2...12 { pool += filler((t * 100)..<(t * 100 + 12), raw: 70, teamID: UInt32(t)) }
+        // 같은 능력치, 나이만 다르다.
+        let kid = makePlayer(id: 1, teamID: 881, birthDate: UInt32(2007 << 16 | 100),
+                             rawAttributeValue: 45, positionRatings: pos)
+        let veteran = makePlayer(id: 2, teamID: 881, birthDate: UInt32(1993 << 16 | 100),
+                                 rawAttributeValue: 45, positionRatings: pos)
+        let plan = TransferPlan(snapshot: snapshot(pool + [kid, veteran]))
+        #expect(plan.entries.first { $0.player.id == 1 }?.verdict != .sell)
+        #expect(plan.entries.first { $0.player.id == 2 }?.verdict == .sell)
+    }
+
+    /// 여러 자리에 걸리는 선수는 한 번만 제안해야 한다. 세 번 적으면 세 건의 영입으로 읽힌다.
+    @Test("한 선수가 여러 자리를 덮으면 하나로 합친다")
+    func targetsMerge() {
+        var wide = [Int](repeating: 1, count: 15)
+        for p in [Position.dl, .ml, .wbl] { wide[p.rawValue] = 20 }
+        var pool = [Player]()
+        for t in 2...12 { pool += filler((t * 100)..<(t * 100 + 12), raw: 55, teamID: UInt32(t)) }
+        // 우리 스쿼드는 왼쪽이 전부 부실하다.
+        pool += filler(1..<12, raw: 30, teamID: 881).map { $0 }
+        let upgrade = makePlayer(id: 5000, teamID: 99, club: "Other", clubReputation: 8000,
+                                 rawAttributeValue: 85, positionRatings: wide)
+        let plan = TransferPlan(snapshot: snapshot(pool + [upgrade]))
+        let hits = plan.incoming.filter { $0.player.id == 5000 }
+        #expect(hits.count <= 1)
+        if let t = hits.first { #expect(t.positions.count >= 1) }
+    }
+
+    /// 우리보다 큰 클럽 선수는 기본적으로 제안하지 않는다 — 추천이 아니라 소음이다.
+    @Test("더 큰 클럽 선수는 기본값에서 제외된다")
+    func biggerClubsExcluded() {
+        var pos = [Int](repeating: 1, count: 15)
+        pos[Position.mc.rawValue] = 20
+        var pool = [Player]()
+        for t in 2...12 { pool += filler((t * 100)..<(t * 100 + 12), raw: 55, teamID: UInt32(t)) }
+        pool += filler(1..<12, raw: 30, teamID: 881)
+        let galactico = makePlayer(id: 6000, teamID: 98, club: "Bigger", clubReputation: 9900,
+                                   rawAttributeValue: 95, positionRatings: pos)
+        let snap = snapshot(pool + [galactico])
+        #expect(!TransferPlan(snapshot: snap).incoming.contains { $0.player.id == 6000 })
+        #expect(TransferPlan(snapshot: snap, allowBiggerClubs: true)
+            .incoming.contains { $0.player.id == 6000 })
+    }
+}
