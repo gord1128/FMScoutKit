@@ -101,20 +101,26 @@ struct PositionTests {
 
 @Suite("Snapshot")
 struct SnapshotTests {
-    /// A loaned-out player keeps the parent club's contract but loses the shirt number,
-    /// which is what separates a squad from a payroll.
-    @Test("squad excludes unregistered players, on-the-books keeps them")
+    /// Membership is by team, not by shirt number. A player loaned *in* holds no number and
+    /// his contract names another club, yet he is available to pick; an academy player may hold
+    /// a number and is not. Shirt numbers answer neither question.
+    @Test("squad is the first team, academy and outsiders are not")
     func squadFiltering() {
         let mine = ManagedTeam(manager: "나탈리아 윤", club: "Juventus",
                                league: "이탈리아 세리에 A", teamID: 881)
         let snapshot = Snapshot(me: mine, date: nil, players: [
             makePlayer(id: 1, teamID: 881, squadNumber: 3),
-            makePlayer(id: 2, teamID: 881, squadNumber: nil),    // 임대 중
-            makePlayer(id: 3, teamID: 902, squadNumber: 9),      // 다른 팀
+            makePlayer(id: 2, teamID: 881, squadNumber: nil),          // 임대 영입 — 등번호 없음
+            makePlayer(id: 3, teamID: 17244, squadNumber: 9,
+                       teamKind: .reserves),                            // 넥스트젠
+            makePlayer(id: 4, teamID: 33891, squadNumber: 44,
+                       teamKind: .youth(18)),                           // U20
+            makePlayer(id: 5, teamID: 902, squadNumber: 9,
+                       club: "Inter"),                                  // 남의 팀
         ])
-        #expect(snapshot.squad.map(\.id) == [1])
-        #expect(snapshot.onTheBooks.map(\.id) == [1, 2])
-        #expect(snapshot[2]?.squadNumber == nil)
+        #expect(snapshot.squad.map(\.id) == [1, 2])
+        #expect(snapshot.academy.map(\.id) == [3, 4])
+        #expect(snapshot.atTheClub.map(\.id) == [1, 2, 3, 4])
         #expect(snapshot[99] == nil)
     }
 }
@@ -126,6 +132,7 @@ func makePlayer(
     teamID: UInt32 = 881,
     squadNumber: Int? = 10,
     league: String = "이탈리아 세리에 A",
+    club: String = "Juventus",
     currentAbility: Int = 150,
     potentialAbility: Int = 170,
     birthDate: UInt32 = 0x07CD_004D,      // 1997-03-18 → 2025 기준 28세
@@ -143,7 +150,7 @@ func makePlayer(
         heightCM: 185, condition: 9000,
         currentReputation: 5000, worldReputation: 3000, homeReputation: 6000,
         guideValue: 1_000_000, transferValue: 2_000_000, birthDate: FMDate(packed: birthDate),
-        isFemale: false, club: "Juventus", clubCode: "JUV", league: league,
+        isFemale: false, club: club, clubCode: "JUV", league: league,
         clubReputation: 8450, teamID: teamID, teamKind: teamKind, weeklyWage: weeklyWage,
         contractExpiry: FMDate(packed: 0x07ED_00B5), squadNumber: squadNumber,
         rawAttributes: attrs, positionRatings: positionRatings,

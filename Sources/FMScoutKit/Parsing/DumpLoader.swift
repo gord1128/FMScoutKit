@@ -30,17 +30,32 @@ public struct Snapshot: Sendable {
         return Calendar(identifier: .gregorian).dateComponents([.day], from: a, to: b).day
     }
 
-    /// The players the user actually fields: same team, and holding a shirt number.
-    /// Loaned-out and unregistered players keep the parent club's contract but lose the
-    /// number, so this is what separates a squad from a payroll.
+    /// The players the user can actually field.
+    ///
+    /// Team membership, not shirt numbers. FMProbe resolves each player's real side by walking
+    /// club → teams → squad lists, so this already excludes the academy and the reserves, and
+    /// already includes players on loan *in* — who hold no shirt number and whose contracts
+    /// still name the club that owns them. Juventus comes out at 24: the contract chain said 77
+    /// and shirt numbers said 22, and both were answering a different question.
     public var squad: [Player] {
-        players.filter { $0.teamID == me.teamID && $0.squadNumber != nil }
-    }
-
-    /// Everyone contracted to the club, including loanees and youth-team players.
-    public var onTheBooks: [Player] {
         players.filter { $0.teamID == me.teamID }
     }
+
+    /// The club's other sides — reserves and age-group teams.
+    public var academy: [Player] {
+        players.filter { $0.club == me.club && $0.teamID != me.teamID }
+    }
+
+    /// Everyone at the club, first team and academy alike. Players out on loan are counted at
+    /// the club they are playing for, not here.
+    public var atTheClub: [Player] {
+        players.filter { $0.club == me.club }
+    }
+
+    // Players the club owns but has loaned out are deliberately absent: FMProbe now reports a
+    // player at the club he actually turns out for, and the dump no longer carries the club his
+    // contract names. Listing them needs a parent-club field in the dump — worth adding when
+    // recall decisions matter, not before.
 
     public func players(inLeague league: String) -> [Player] {
         players.filter { $0.league == league }
