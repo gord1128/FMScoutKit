@@ -91,17 +91,24 @@ public struct SquadAnalysis: Sendable {
     /// - Parameter scope: who to measure against. Defaults to the user's own league, which is
     ///   the honest baseline; ``BenchmarkScope/peers(of:reputation:band:)`` answers the sharper
     ///   question a club chasing honours actually has.
+    /// - Parameter tactic: 사용자가 실제로 쓰는 전술. 주면 **그 전술이 그 자리에 시키는
+    ///   역할**로 재고, 전술이 쓰지 않는 자리는 아예 보지 않는다 — 스리백을 쓰는 사람에게
+    ///   풀백이 비었다고 말하는 건 진단이 아니라 잡음이다.
     public init(snapshot: Snapshot,
                 scope: BenchmarkScope? = nil,
-                positions: [Position] = Position.allCases.filter { $0 != .sw }) {
+                tactic: Tactic? = nil,
+                positions: [Position]? = nil) {
         self.team = snapshot.me
         let squad = snapshot.squad
         let scope = scope ?? .league(snapshot.me.league)
         self.scope = scope
+        let positions = positions
+            ?? tactic?.positions
+            ?? Position.allCases.filter { $0 != .sw }
         var out = [PositionReport]()
 
         for pos in positions {
-            let role = Role.primary(for: pos)
+            let role = tactic?.role(for: pos) ?? Role.primary(for: pos)
             let bench = Benchmark(role: role, scope: scope, players: snapshot.players)
             let options = squad
                 .filter { $0.familiarity(pos).isPlayable }

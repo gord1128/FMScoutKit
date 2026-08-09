@@ -112,15 +112,18 @@ public extension TransferPlan {
     ///   - allowBiggerClubs: whether to propose players from clubs of higher standing than this
     ///     one. Off by default — a stronger club does not sell you an upgrade, and filling the
     ///     board with Bellingham and Raphinha is noise dressed up as a shortlist.
+    ///   - tactic: 쓰는 전술. 주면 선수를 **그 전술이 시킬 역할**로 재고, 영입 후보도
+    ///     그 역할 기준으로 찾는다.
     init(snapshot: Snapshot,
          scope: BenchmarkScope? = nil,
+         tactic: Tactic? = nil,
          targetsPerPosition: Int = 3,
          minimumImprovement: Double = 4,
          allowBiggerClubs: Bool = false) {
         let me = snapshot.me
         let reputation = snapshot.squad.first?.clubReputation ?? 0
         let scope = scope ?? .peers(of: me, reputation: reputation)
-        let analysis = SquadAnalysis(snapshot: snapshot, scope: scope)
+        let analysis = SquadAnalysis(snapshot: snapshot, scope: scope, tactic: tactic)
         let curve = DevelopmentCurve(players: snapshot.players)
         let today = snapshot.date
 
@@ -143,7 +146,22 @@ public extension TransferPlan {
             // 최적 *포지션*이 아니라 최적 *역할*로 판단한다. 캄비아소처럼 여섯 자리를 보는
             // 선수는 소화 가능한 포지션 중 가장 잘 맞는 역할이 따로 있고, 포지션 적합도만
             // 보고 고른 자리에서 재면 멀쩡한 선수가 정리 대상으로 나온다.
-            guard let rating = p.bestRole() else { return nil }
+            // 전술이 있으면 그 사람이 실제로 시킬 자리 중 가장 잘 맞는 곳으로 잰다.
+            // 없으면 소화 가능한 자리 전체에서 가장 잘 맞는 역할.
+            let rating: RoleRating
+            if let tactic {
+                let candidates = tactic.positions
+                    .filter { p.familiarity($0).isPlayable }
+                    .compactMap { pos -> RoleRating? in
+                        tactic.role(for: pos).map { p.rating(for: $0) }
+                    }
+                guard let best = candidates.max(by: { $0.score < $1.score })
+                        ?? p.bestRole() else { return nil }
+                rating = best
+            } else {
+                guard let best = p.bestRole() else { return nil }
+                rating = best
+            }
             let role = rating.role
             let pct = bench(role).percentile(of: rating.score)
             let age = snapshot.age(of: p)

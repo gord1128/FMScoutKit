@@ -2,7 +2,7 @@ import Foundation
 
 /// A slot in the 15-byte positional-familiarity array (`+0x148` on macOS FM26).
 /// Each byte is 0...20; FM shows a position as playable from about 15 upward.
-public enum Position: Int, CaseIterable, Sendable {
+public enum Position: Int, CaseIterable, Sendable, Codable {
     case gk = 0, sw, dl, dc, dr, dm, ml, mc, mr, aml, amc, amr, st, wbl, wbr
 
     public var code: String {
