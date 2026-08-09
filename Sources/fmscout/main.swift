@@ -183,7 +183,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--ask"),
         exit(1)
     }
     let plan = TransferPlan(snapshot: snapshot)
-    let context = AdvisorContext.brief(snapshot: snapshot, plan: plan)
+    let context = AdvisorContext.brief(snapshot: snapshot, plan: plan, question: question)
 
     do {
         // 질문 하나에 요청 하나 — 무료 한도에서는 이게 곧 두 배다.

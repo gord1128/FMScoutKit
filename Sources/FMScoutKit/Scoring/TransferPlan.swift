@@ -83,6 +83,22 @@ public struct TransferPlan: Sendable {
         public let registration: SquadRegistration.Verdict?
 
         public var canRegister: Bool { registration?.fits ?? true }
+
+        public init(player: Player, age: Int?, positions: [Position], role: Role,
+                    score: Double, percentile: Double, improvement: Double,
+                    projected: Double?, monthsLeftOnContract: Int?,
+                    registration: SquadRegistration.Verdict?) {
+            self.player = player
+            self.age = age
+            self.positions = positions
+            self.role = role
+            self.score = score
+            self.percentile = percentile
+            self.improvement = improvement
+            self.projected = projected
+            self.monthsLeftOnContract = monthsLeftOnContract
+            self.registration = registration
+        }
     }
 }
 
