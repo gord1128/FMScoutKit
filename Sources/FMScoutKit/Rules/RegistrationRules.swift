@@ -95,6 +95,9 @@ public struct RegistrationRules: Sendable, Hashable {
     public let foreignLimit: Int?
     /// How many foreigners may be named in a matchday squad.
     public let matchdayForeignLimit: Int?
+    /// Goalkeepers the squad must contain. UEFA demands two, which is a floor rather than a cap
+    /// and the only rule here that can be broken by having too few players rather than too many.
+    public let goalkeeperMin: Int?
     /// Foreign goalkeepers the club may register. K League's is zero — a hard ban, and the kind of
     /// rule that makes a perfectly ranked recommendation useless.
     public let foreignGoalkeeperMax: Int?
@@ -117,7 +120,7 @@ public struct RegistrationRules: Sendable, Hashable {
                 euEquivalent: Set<String>? = nil,
                 nonEULimit: Int? = nil, nonEUSignings: NonEUSigningRule? = nil,
                 foreignLimit: Int? = nil, matchdayForeignLimit: Int? = nil,
-                foreignGoalkeeperMax: Int? = nil,
+                goalkeeperMin: Int? = nil, foreignGoalkeeperMax: Int? = nil,
                 sameLeagueLoansInMax: Int? = nil, otherLeagueLoansInMax: Int? = nil,
                 exemptUnderAge: Int? = nil,
                 foreignLoansInMax: Int? = nil, loansAbroadMax: Int? = nil,
@@ -141,6 +144,7 @@ public struct RegistrationRules: Sendable, Hashable {
         self.registrationWindows = registrationWindows
         self.foreignLimit = foreignLimit
         self.matchdayForeignLimit = matchdayForeignLimit
+        self.goalkeeperMin = goalkeeperMin
         self.foreignGoalkeeperMax = foreignGoalkeeperMax
         self.sameLeagueLoansInMax = sameLeagueLoansInMax
         self.otherLeagueLoansInMax = otherLeagueLoansInMax
@@ -258,6 +262,39 @@ public extension RegistrationRules {
         guard let l = league else { return nil }
         return table[l]
     }
+
+    /// European club competitions, which register a squad of their own.
+    ///
+    /// These are not leagues, so they are keyed separately: a player can be perfectly registered
+    /// for Serie A and still not fit the A-list. All three run identical registration rules — 25
+    /// players, eight association-trained of whom four are club-trained, and at least two
+    /// goalkeepers — differing only in their financial limits and their single registration date.
+    static let continental: [RegistrationRules] = [
+        uefa(name: "UEFA 챔피언스 리그", registeredOn: (7, 4)),
+        uefa(name: "UEFA 유로파 리그", registeredOn: (7, 5)),
+        uefa(name: "UEFA 컨퍼런스 리그", registeredOn: (7, 5)),
+    ]
+
+    static let uefaChampionsLeague = continental[0]
+
+    private static func uefa(name: String, registeredOn day: (Int, Int)) -> RegistrationRules {
+        RegistrationRules(
+            league: name, nation: "",
+            squadCap: 25, homegrownMin: 8, clubTrainedMin: 4,
+            goalkeeperMin: 2,
+            registrationWindows: [.init(day.0, day.1, day.0, day.1)],
+            confidence: .inGame,
+            sources: ["FM26 인게임 대회 규정 화면 (\(name), 2026-08-09 확인)"],
+            note: "A리스트 최대 25명, 골키퍼 최소 2명, 같은 국가에서 3년 훈련한 15~21세 선수 8명, "
+                + "그중 자체 육성 4명. 국내 리그 등록과 별개라 세리에 A 명단을 통과한 선수도 "
+                + "여기서는 자리가 없을 수 있다. 재정 페어 플레이 위반 시 한 시즌 출장 금지.")
+    }
+
+    /// Nations whose clubs can end up in a European competition, for deciding whether the A-list
+    /// check is worth showing at all.
+    static let europeanLeagues: Set<String> = Set(all.map(\.league)).subtracting([
+        "한국 하나은행 K리그 1", "일본 J1 리그", "미국 메이저 리그 사커",
+    ])
 
     static let all: [RegistrationRules] = [
         // 게임 화면 실측. 면제는 "21세 이하"이므로 경계는 22이지 21이 아니다. 아일랜드와

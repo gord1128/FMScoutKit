@@ -64,6 +64,21 @@ public struct SquadRegistration: Sendable {
         registered.filter { !rules.isDomestic($0.nationality) }.count
     }
 
+    /// Goalkeepers on the books.
+    public var goalkeeperCount: Int { registered.filter(\.isGoalkeeper).count }
+
+    /// Where the squad falls short of a *minimum* rather than exceeding a cap.
+    public var shortfalls: [String] {
+        var out = [String]()
+        if let min = rules.goalkeeperMin, goalkeeperCount < min {
+            out.append("골키퍼 \(goalkeeperCount)/\(min) — \(min - goalkeeperCount)명 부족")
+        }
+        if let min = rules.nationalMin, !rules.nation.isEmpty, domesticCount < min {
+            out.append("\(rules.nation) 국적 \(domesticCount)/\(min) — \(min - domesticCount)명 부족")
+        }
+        return out
+    }
+
     /// Foreign goalkeepers on the books, for competitions that cap or ban them.
     public var foreignGoalkeeperCount: Int {
         registered.filter { !rules.isDomestic($0.nationality) && $0.isGoalkeeper }.count
@@ -175,10 +190,17 @@ public struct SquadRegistration: Sendable {
         }
         if let cap = rules.foreignLimit { parts.append("외국인 \(foreignCount)/\(cap)") }
         if let m = rules.homegrownMin {
-            let scope = rules.homegrownIsMatchday ? "경기 명단" : "등록"
-            parts.append("자국 국적 \(domesticCount) (\(scope) 홈그로운 최소 \(m))")
+            // 국적을 홈그로운의 근사치로 쓸 수 있는 건 협회가 정해진 국내 리그뿐이다.
+            // 유럽 대회는 "협회 육성"이라 소속 협회가 팀마다 달라 국적으로 대체할 수 없다.
+            if rules.nation.isEmpty {
+                parts.append("홈그로운 최소 \(m)명 — 육성 이력 데이터가 없어 판정 불가")
+            } else {
+                let scope = rules.homegrownIsMatchday ? "경기 명단" : "등록"
+                parts.append("자국 국적 \(domesticCount) (\(scope) 홈그로운 최소 \(m))")
+            }
         }
         if let m = rules.nationalMin { parts.append("\(rules.nation) 국적 \(domesticCount)/\(m)") }
+        if let m = rules.goalkeeperMin { parts.append("골키퍼 \(goalkeeperCount)/\(m)") }
         if !exempt.isEmpty { parts.append("면제 \(exempt.count)명") }
         return parts.joined(separator: " · ")
     }

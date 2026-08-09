@@ -165,6 +165,44 @@ struct RegistrationRulesTests {
         #expect(r.outfieldMax == 23)
     }
 
+    /// 유럽 대회는 국내 리그와 별개의 명단을 쓴다. 세리에 A 25인을 통과한 선수가 A리스트에
+    /// 자리가 없을 수 있고, 골키퍼 최소 2명은 "너무 많아서"가 아니라 "너무 적어서" 깨지는
+    /// 유일한 규정이다.
+    @Test("UEFA 세 대회는 같은 등록 규정을 쓴다")
+    func uefaCompetitions() {
+        #expect(RegistrationRules.continental.count == 3)
+        for r in RegistrationRules.continental {
+            #expect(r.confidence == .inGame)
+            #expect(r.squadCap == 25)
+            #expect(r.homegrownMin == 8)
+            #expect(r.clubTrainedMin == 4)
+            #expect(r.goalkeeperMin == 2)
+        }
+        // 리그 이름으로는 찾히지 않아야 한다 — player.league 값이 아니기 때문이다.
+        #expect(RegistrationRules["UEFA 챔피언스 리그"] == nil)
+        #expect(RegistrationRules.uefaChampionsLeague.league == "UEFA 챔피언스 리그")
+        // 유럽 대회 판정 대상에서 비유럽 리그는 빠진다.
+        #expect(RegistrationRules.europeanLeagues.contains("이탈리아 세리에 A"))
+        #expect(!RegistrationRules.europeanLeagues.contains("한국 하나은행 K리그 1"))
+    }
+
+    @Test("골키퍼가 모자라면 부족분으로 보고한다")
+    func goalkeeperShortfall() {
+        var gk = [Int](repeating: 1, count: 15)
+        gk[Position.gk.rawValue] = 20
+        let outfield = (0..<20).map { i in makePlayer(id: UInt32(i), birthDate: born(1996)) }
+        let one = outfield + [makePlayer(id: 90, birthDate: born(1996), positionRatings: gk)]
+        let reg = SquadRegistration(squad: one, rules: .uefaChampionsLeague, on: today)
+        #expect(reg.goalkeeperCount == 1)
+        #expect(reg.shortfalls.contains { $0.contains("골키퍼") })
+        // 협회 육성은 국적으로 근사할 수 없으므로 0명이라고 단정하지 않는다.
+        #expect(reg.summary.contains("판정 불가"))
+
+        let two = one + [makePlayer(id: 91, birthDate: born(1996), positionRatings: gk)]
+        let ok = SquadRegistration(squad: two, rules: .uefaChampionsLeague, on: today)
+        #expect(ok.shortfalls.isEmpty)
+    }
+
     @Test("모든 항목은 출처를 갖는다")
     func everyEntryIsSourced() {
         for r in RegistrationRules.all {

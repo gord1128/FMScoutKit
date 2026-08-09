@@ -97,6 +97,16 @@ if let rules = RegistrationRules[me.league], let today = snapshot.date {
     if let free = reg.slotsFree, free < 0 {
         print("  ⚠︎ 상한을 \(-free)명 초과 — 등록 전에 정리 필요")
     }
+    // 유럽 대회는 국내 등록과 별개 명단을 쓴다. 세리에 A 25인을 통과한 선수가 A리스트에는
+    // 못 들어가는 일이 실제로 생기므로, 유럽 리그 소속이면 같이 보여 준다.
+    if RegistrationRules.europeanLeagues.contains(me.league) {
+        let uefa = RegistrationRules.uefaChampionsLeague
+        let a = SquadRegistration(squad: squad, rules: uefa, on: today)
+        print("\n  유럽 대회 A리스트 기준 (출전할 경우) — \(uefa.league)")
+        print("  " + String(repeating: "─", count: 82))
+        print("  \(a.summary)")
+        for s in a.shortfalls { print("  ⚠︎ \(s)") }
+    }
 } else {
     print("\n  등록 규정 — \(me.league): 수록된 규칙 없음 (제약 없이 평가)")
 }
