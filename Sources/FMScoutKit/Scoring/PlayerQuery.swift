@@ -1,0 +1,121 @@
+import Foundation
+
+/// 선수 검색 조건.
+///
+/// 화면의 필터 칩과 자연어에서 뽑은 조건이 **같은 객체에 쓰인다.** 디자인이 요구한 대로다 —
+/// 두 입력이 서로 다른 상태를 들고 있으면 칩을 눌렀을 때 문장이 뜻하던 조건이 조용히 사라진다.
+public struct PlayerQuery: Sendable, Equatable {
+    public var text: String = ""
+    public var positions: Set<Position> = []
+    public var maxAge: Int?
+    public var minAge: Int?
+    /// 가이드 가치 상한 (GBP). FM의 '이적 가치'는 이적 리스트에 오른 선수만 채워져 있어
+    /// 쓸 수 없다 — 전원 0이다.
+    public var maxValue: Int?
+    public var leagues: Set<String> = []
+    /// 성장 여지가 남은 선수만.
+    public var onlyWithGrowth = false
+    /// 등록 가능한 선수만 — 뽑아 놓고 등록을 못 하면 추천이 아니다.
+    public var onlyRegistrable = false
+    /// 우리 구단 선수는 뺀다.
+    public var excludeOwnClub = true
+
+    public init() {}
+
+    public var isEmpty: Bool {
+        text.isEmpty && positions.isEmpty && maxAge == nil && minAge == nil
+            && maxValue == nil && leagues.isEmpty && !onlyWithGrowth && !onlyRegistrable
+    }
+
+    /// 사용자에게 보여 줄 조건 토큰. 디자인의 "해석된 조건" 행에 그대로 쓴다.
+    public var tokens: [String] {
+        var out = [String]()
+        if !text.isEmpty { out.append("이름 \(text)") }
+        if !positions.isEmpty {
+            out.append(positions.map(\.koreanName).sorted().joined(separator: "·"))
+        }
+        if let a = minAge { out.append("\(a)세 이상") }
+        if let a = maxAge { out.append("\(a)세 이하") }
+        if let v = maxValue { out.append("가이드가 ≤ \(v / 1_000_000)M") }
+        if !leagues.isEmpty { out.append(leagues.sorted().joined(separator: ", ")) }
+        if onlyWithGrowth { out.append("성장 여지 있음") }
+        if onlyRegistrable { out.append("등록 가능") }
+        return out
+    }
+}
+
+/// 검색 한 건의 결과. 점수는 **어느 역할 기준인지**와 함께 다녀야 의미가 있다.
+public struct PlayerHit: Sendable {
+    public let player: Player
+    public let age: Int?
+    public let role: Role
+    public let score: Double
+    public let percentile: Double
+    public let projected: Double?
+    public let registration: SquadRegistration.Verdict?
+
+    public var growth: Double? { projected.map { $0 - score } }
+    public var canRegister: Bool { registration?.fits ?? true }
+}
+
+public extension Snapshot {
+    /// 조건에 맞는 선수를, 물어본 자리 기준 적합도 순으로.
+    func search(_ query: PlayerQuery, limit: Int = 60) -> [PlayerHit] {
+        // 점수를 잴 역할: 포지션을 골랐으면 그 자리, 아니면 각자의 최적 역할.
+        let askedPosition = query.positions.sorted { $0.rawValue < $1.rawValue }.first
+        let role = askedPosition.map { Role.primary(for: $0) }
+        let reputation = squad.first?.clubReputation ?? 0
+
+        let registration: SquadRegistration? = {
+            guard let today = date, let rules = RegistrationRules[me.league] else { return nil }
+            return SquadRegistration(squad: squad, rules: rules, on: today)
+        }()
+        let curve = DevelopmentCurve(players: players)
+        var benches = [String: Benchmark]()
+        func bench(_ r: Role) -> Benchmark {
+            if let b = benches[r.id] { return b }
+            let b = Benchmark(role: r, scope: .peers(of: me, reputation: reputation),
+                              players: players)
+            benches[r.id] = b
+            return b
+        }
+
+        var out = [PlayerHit]()
+        for p in players {
+            if query.excludeOwnClub && p.club == me.club { continue }
+            if p.squadNumber == nil { continue }
+            if p.teamKind?.isFirstTeam == false { continue }
+            if !query.text.isEmpty && !p.matchesName(query.text) { continue }
+            if !query.positions.isEmpty
+                && !query.positions.contains(where: { p.familiarity($0).isPlayable }) { continue }
+            if !query.leagues.isEmpty && !(p.league.map(query.leagues.contains) ?? false) { continue }
+            if let v = query.maxValue, p.guideValue > v { continue }
+            let age = self.age(of: p)
+            if let lo = query.minAge, (age ?? 0) < lo { continue }
+            if let hi = query.maxAge, (age ?? 99) > hi { continue }
+
+            let r: Role
+            let score: Double
+            if let role {
+                r = role; score = p.rating(for: role).score
+            } else if let best = p.bestRole() {
+                r = best.role; score = best.score
+            } else { continue }
+
+            var projected: Double?
+            if let age, age <= 23 {
+                let then = p.projectedRating(for: r, using: curve, age: age).score
+                if then > score { projected = then }
+            }
+            if query.onlyWithGrowth && projected == nil { continue }
+
+            let verdict = date.flatMap { today in registration?.verdict(signing: p, on: today) }
+            if query.onlyRegistrable, let verdict, !verdict.fits { continue }
+
+            out.append(PlayerHit(player: p, age: age, role: r, score: score,
+                                 percentile: bench(r).percentile(of: score),
+                                 projected: projected, registration: verdict))
+        }
+        return out.sorted { $0.score > $1.score }.prefix(limit).map { $0 }
+    }
+}
