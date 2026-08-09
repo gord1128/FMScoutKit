@@ -10,11 +10,35 @@ let argv = Array(CommandLine.arguments.dropFirst())
 var positional = [String]()
 var i = 0
 while i < argv.count {
-    if argv[i] == "--as" || argv[i] == "--find" { i += 2; continue }
+    if argv[i] == "--as" || argv[i] == "--find" || argv[i] == "--store" { i += 2; continue }
+    if argv[i] == "--snapshots" || argv[i] == "--diff" { i += 1; continue }
     if !argv[i].hasPrefix("-") { positional.append(argv[i]) }
     i += 1
 }
 let url = positional.first.map { URL(fileURLWithPath: $0) } ?? DumpLoader.defaultURL
+
+// 스냅샷을 먼저 적립한다. 지나간 인게임 날짜는 다시 읽을 수 없고, 덤프 파일은 매번
+// 덮어써지므로 여기서 붙잡지 않으면 그 시점은 영원히 사라진다. 같은 날짜면 아무 일도
+// 하지 않으므로 매 실행마다 불러도 안전하다.
+// `--store <경로>`는 다른 커리어를 따로 쌓거나, 실제 보관함을 건드리지 않고 시험할 때 쓴다.
+let storeDir = CommandLine.arguments.firstIndex(of: "--store")
+    .flatMap { $0 + 1 < CommandLine.arguments.count ? CommandLine.arguments[$0 + 1] : nil }
+    .map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+let store = SnapshotStore(directory: storeDir)
+var archiveLine: String?
+do {
+    switch try store.archive(dumpAt: url) {
+    case .archived(let r):
+        archiveLine = "스냅샷 보관 \(r.date) · \(r.byteCount / 1024 / 1024)MB · 총 \(store.all().count)개"
+    case .alreadyHave(let r):
+        archiveLine = "스냅샷 \(r.date) 이미 보관됨 · 총 \(store.all().count)개"
+    case .undatable:
+        archiveLine = "인게임 날짜가 없는 덤프 — 스냅샷으로 보관하지 않음"
+    }
+} catch {
+    // 보관 실패가 분석을 막아서는 안 된다 — 알리고 계속한다.
+    archiveLine = "스냅샷 보관 실패: \(error.localizedDescription)"
+}
 
 let loaded: Snapshot
 do {
@@ -72,6 +96,80 @@ if let i = CommandLine.arguments.firstIndex(of: "--find"),
     exit(hits.isEmpty ? 1 : 0)
 }
 
+if CommandLine.arguments.contains("--snapshots") {
+    let refs = store.all()
+    print("\n  보관된 스냅샷 \(refs.count)개 · 총 \(store.byteCount / 1024 / 1024)MB")
+    print("  " + String(repeating: "─", count: 82))
+    if refs.isEmpty { print("  아직 없습니다 — fmscout을 한 번 돌리면 현재 덤프가 보관됩니다") }
+    let fmt = RelativeDateTimeFormatter()
+    fmt.locale = Locale(identifier: "ko_KR")
+    for r in refs.reversed() {
+        print("  \(pad(String(describing: r.date), 14))"
+              + "\(pad("\(r.byteCount / 1024 / 1024)MB", 8))"
+              + "읽음 \(fmt.localizedString(for: r.capturedAt, relativeTo: Date()))")
+    }
+    exit(0)
+}
+
+// 가장 최근 두 스냅샷을 비교한다. 스냅샷을 쌓는 이유가 이것 하나다.
+if CommandLine.arguments.contains("--diff") {
+    let refs = store.all()
+    guard refs.count >= 2, let a = try? store.load(refs[refs.count - 2]),
+          let b = try? store.load(refs[refs.count - 1]) else {
+        print("\n  비교하려면 서로 다른 인게임 날짜의 스냅샷이 2개 필요합니다 "
+              + "(현재 \(store.all().count)개)")
+        print("  게임을 진행한 뒤 덤프를 다시 뜨면 두 번째가 쌓입니다.")
+        exit(1)
+    }
+    let d = SnapshotDiff(from: a, to: b)
+    let span = d.daysApart.map { "\($0)일" } ?? "?"
+    print("\n  변화 — \(d.from.map(String.init(describing:)) ?? "?") → "
+          + "\(d.to.map(String.init(describing:)) ?? "?")  (\(span)) · \(d.scope ?? "전체")")
+    print("  " + String(repeating: "─", count: 82))
+    if d.isEmpty { print("  변화 없음") }
+
+    if !d.improved.isEmpty {
+        print("\n  [성장] \(d.improved.count)명")
+        for c in d.improved.prefix(12) {
+            let age = c.age.map { "\($0)세" } ?? "?"
+            let attrs = c.attributes.prefix(3)
+                .map { "\($0.attribute.koreanName) \($0.before)→\($0.after)" }
+                .joined(separator: " · ")
+            print("   \(pad(c.player.displayName, 20))\(pad(age, 6))\(pad(c.role.koreanName, 20))"
+                  + String(format: "%5.1f → %5.1f  %+.1f", c.before, c.after, c.delta)
+                  + "   CA\(c.currentAbilityAfter)"
+                  + (c.abilityDelta != 0 ? String(format: " (%+d)", c.abilityDelta) : ""))
+            if !attrs.isEmpty { print("   \(pad("", 20))\(attrs)") }
+        }
+    }
+    if !d.declined.isEmpty {
+        print("\n  [하락] \(d.declined.count)명")
+        for c in d.declined.prefix(6) {
+            let age = c.age.map { "\($0)세" } ?? "?"
+            print("   \(pad(c.player.displayName, 20))\(pad(age, 6))\(pad(c.role.koreanName, 20))"
+                  + String(format: "%5.1f → %5.1f  %+.1f", c.before, c.after, c.delta))
+        }
+    }
+    if !d.arrivals.isEmpty {
+        print("\n  [신규] \(d.arrivals.count)명 — 지난 스냅샷에 없던 선수 (유스 입단·뉴젠)")
+        for p in d.arrivals.prefix(10) {
+            let age = snapshot.age(of: p).map { "\($0)세" } ?? "?"
+            print("   \(pad(p.displayName, 20))\(pad(age, 6))CA\(p.currentAbility)   \(p.club ?? "무소속")")
+        }
+    }
+    if !d.moves.isEmpty {
+        print("\n  [이동] \(d.moves.count)명")
+        for m in d.moves.prefix(10) {
+            print("   \(pad(m.player.displayName, 20))\(m.fromClub ?? "무소속") → \(m.toClub ?? "무소속")")
+        }
+    }
+    if !d.departures.isEmpty {
+        print("\n  [이탈] \(d.departures.count)명 — DB에서 사라짐 (은퇴 등)")
+        for p in d.departures.prefix(6) { print("   \(p.displayName)") }
+    }
+    exit(0)
+}
+
 let me = snapshot.me
 let squad = snapshot.squad
 print("""
@@ -79,6 +177,7 @@ print("""
   \(me.club)  ·  \(me.league)
   감독 \(me.manager)   ·   \(snapshot.date.map(String.init(describing:)) ?? "날짜 불명")   ·   1군 \(squad.count)명   ·   DB \(snapshot.players.count.formatted())명
 """)
+if let a = archiveLine { print("  \(a)") }
 
 // ── squad, by best role ─────────────────────────────────────────────────────
 print("\n  선수단 — 최적 역할 기준 (PA 비표시)")

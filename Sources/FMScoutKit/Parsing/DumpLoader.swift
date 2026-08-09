@@ -115,7 +115,12 @@ public enum DumpLoader {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw DumpError.fileNotFound(url)
         }
-        let data = try Data(contentsOf: url)
+        return try load(data: Data(contentsOf: url))
+    }
+
+    /// Decode a dump already in memory — how ``SnapshotStore`` reads an archived snapshot back
+    /// after decompressing it, without staging a temporary file.
+    public static func load(data: Data) throws -> Snapshot {
         let raw = try JSONDecoder().decode(RawDump.self, from: data)
         guard !raw.my.club.isEmpty else {
             throw DumpError.malformed("맡은 클럽을 찾지 못했습니다 (my.club 비어 있음)")

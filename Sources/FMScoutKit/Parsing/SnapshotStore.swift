@@ -1,0 +1,148 @@
+import Foundation
+
+/// Keeps every read of the save, one per in-game day, so the past can be compared with the present.
+///
+/// **This exists because the past cannot be re-read.** FMProbe writes to a single file and
+/// overwrites it, so until now every dump destroyed the one before it. Growth tracking, the intake
+/// radar and transfer detection all need two points in time, and no amount of later work recovers a
+/// day the user already played through. Archiving is therefore cheap, automatic and lossless: the
+/// whole dump is kept, gzipped, rather than a reduced form someone would later wish had one more
+/// field. 41 MB compresses to about 10.
+///
+/// Snapshots are keyed by the **in-game** date, not the wall clock. Two reads on the same in-game
+/// day are the same squad and only one is kept; a read after the user plays a month forward is a
+/// new point even if it happens minutes later.
+public struct SnapshotStore: Sendable {
+    public let directory: URL
+
+    public init(directory: URL? = nil) {
+        self.directory = directory ?? SnapshotStore.defaultDirectory
+    }
+
+    public static var defaultDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory,
+                                            in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return base.appendingPathComponent("FMScoutKit/snapshots", isDirectory: true)
+    }
+
+    /// One archived read.
+    public struct Ref: Sendable, Hashable, Comparable {
+        public let date: FMDate
+        public let url: URL
+        public let byteCount: Int
+        /// When it was archived, in real time — for "you last read this 4 days ago".
+        public let capturedAt: Date
+
+        public static func < (a: Ref, b: Ref) -> Bool { a.date < b.date }
+    }
+
+    public enum ArchiveResult: Sendable {
+        /// Written for the first time.
+        case archived(Ref)
+        /// The same in-game day is already stored, so nothing was written.
+        case alreadyHave(Ref)
+        /// The dump carries no in-game date (FMProbe before 1.9), so there is nothing to key on.
+        case undatable
+
+        public var ref: Ref? {
+            switch self {
+            case .archived(let r), .alreadyHave(let r): r
+            case .undatable: nil
+            }
+        }
+    }
+
+    // ── writing ─────────────────────────────────────────────────────────────
+
+    /// Copy a dump into the store, keyed by its in-game date. Safe to call on every launch:
+    /// re-archiving the same day is a no-op.
+    @discardableResult
+    public func archive(dumpAt url: URL = DumpLoader.defaultURL) throws -> ArchiveResult {
+        let raw = try Data(contentsOf: url)
+        guard let date = try SnapshotStore.inGameDate(ofDumpData: raw) else { return .undatable }
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = fileURL(for: date)
+        if let existing = ref(at: target) { return .alreadyHave(existing) }
+
+        let packed = try (raw as NSData).compressed(using: .zlib) as Data
+        // Write beside the target and move into place, so an interrupted archive never leaves a
+        // half-written snapshot that later reads as corrupt.
+        let temp = directory.appendingPathComponent(".\(key(for: date)).partial")
+        try packed.write(to: temp, options: .atomic)
+        try FileManager.default.moveItem(at: temp, to: target)
+
+        guard let written = ref(at: target) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return .archived(written)
+    }
+
+    // ── reading ─────────────────────────────────────────────────────────────
+
+    /// Every snapshot held, oldest first.
+    public func all() -> [Ref] {
+        let names = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles])) ?? []
+        return names.compactMap(ref(at:)).sorted()
+    }
+
+    public var latest: Ref? { all().last }
+    public var earliest: Ref? { all().first }
+
+    public func load(_ ref: Ref) throws -> Snapshot {
+        let packed = try Data(contentsOf: ref.url)
+        let raw = try (packed as NSData).decompressed(using: .zlib) as Data
+        return try DumpLoader.load(data: raw)
+    }
+
+    /// Total bytes held, so the caller can tell the user when pruning is worth it.
+    public var byteCount: Int { all().reduce(0) { $0 + $1.byteCount } }
+
+    public func remove(_ ref: Ref) throws {
+        try FileManager.default.removeItem(at: ref.url)
+    }
+
+    // ── internals ───────────────────────────────────────────────────────────
+
+    private func key(for date: FMDate) -> String {
+        String(format: "%04d-%03d", date.year, date.dayOfYear)
+    }
+
+    private func fileURL(for date: FMDate) -> URL {
+        directory.appendingPathComponent("\(key(for: date)).json.z")
+    }
+
+    private func ref(at url: URL) -> Ref? {
+        guard url.pathExtension == "z",
+              let date = SnapshotStore.date(fromKey: url.deletingPathExtension()
+                  .deletingPathExtension().lastPathComponent),
+              let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        else { return nil }
+        return Ref(date: date, url: url, byteCount: values.fileSize ?? 0,
+                   capturedAt: values.contentModificationDate ?? .distantPast)
+    }
+
+    static func date(fromKey key: String) -> FMDate? {
+        let parts = key.split(separator: "-")
+        guard parts.count == 2, let y = Int(parts[0]), let d = Int(parts[1]),
+              let packed = UInt32(exactly: y << 16 | d) else { return nil }
+        return FMDate(packed: packed)
+    }
+
+    /// Pull just the in-game date out of a dump without decoding sixty-eight thousand players.
+    ///
+    /// The date sits in the `my` object at the head of the file, so a bounded prefix is enough —
+    /// parsing the whole document to read one integer would cost seconds per launch.
+    static func inGameDate(ofDumpData data: Data) throws -> FMDate? {
+        let head = data.prefix(4096)
+        guard let text = String(data: head, encoding: .utf8) ?? String(data: head, encoding: .isoLatin1),
+              let range = text.range(of: "\"date\":") else { return nil }
+        let digits = text[range.upperBound...].prefix(while: { $0.isNumber || $0 == " " })
+            .trimmingCharacters(in: .whitespaces)
+        guard let packed = UInt32(digits) else { return nil }
+        return FMDate(packed: packed)
+    }
+}

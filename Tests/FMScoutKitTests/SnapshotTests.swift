@@ -1,0 +1,156 @@
+import Testing
+import Foundation
+@testable import FMScoutKit
+
+private func day(_ year: Int, _ doy: Int) -> FMDate { FMDate(packed: UInt32(year << 16 | doy))! }
+
+/// A dump small enough to write in a test but shaped exactly like FMProbe's output.
+private func dumpJSON(date: UInt32, uids: [UInt32], attrValue: Int = 50) -> Data {
+    let players = uids.map { uid in
+        """
+        {"uid":\(uid),"first":"P\(uid)","last":"L\(uid)","common":"","nat":"이탈리아",\
+        "ca":120,"pa":150,"h":180,"cond":9000,"rep":3000,"wrep":2000,"hrep":4000,\
+        "gv":1000000,"xv":0,"dob":\(1997 << 16 | 100),"fem":0,"club":"Juventus","code":"JUV",\
+        "lg":"이탈리아 세리에 A","clubrep":8450,"wage":50000,"exp":\(2029 << 16 | 181),\
+        "sq":10,"cflag":0,"team":881,"tt":0,"sw":1,\
+        "at":[\((0..<55).map { _ in String(attrValue) }.joined(separator: ","))],\
+        "po":[\((0..<15).map { _ in "20" }.joined(separator: ","))],\
+        "pers":[\((0..<8).map { _ in "12" }.joined(separator: ","))]}
+        """
+    }
+    let json = """
+    {"my":{"manager":"t","club":"Juventus","league":"이탈리아 세리에 A","team":881,\
+    "date":\(date)},"players":[\(players.joined(separator: ","))]}
+    """
+    return Data(json.utf8)
+}
+
+@Suite("스냅샷 보관")
+struct SnapshotStoreTests {
+    private func tempStore() -> SnapshotStore {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("fmscoutkit-test-\(UUID().uuidString)")
+        return SnapshotStore(directory: dir)
+    }
+
+    /// 인게임 날짜만 뽑아내야 한다. 6.8만 명을 전부 디코딩해서 정수 하나를 읽으면
+    /// 실행할 때마다 몇 초가 날아간다.
+    @Test("덤프 앞부분만 읽어 인게임 날짜를 뽑는다")
+    func dateFromPrefix() throws {
+        let data = dumpJSON(date: UInt32(2025 << 16 | 193), uids: [1, 2, 3])
+        let d = try SnapshotStore.inGameDate(ofDumpData: data)
+        #expect(d == day(2025, 193))
+        // 날짜가 없는 옛 덤프는 실패가 아니라 "보관 불가"다.
+        let noDate = Data(#"{"my":{"manager":"t","club":"J","league":"L","team":1},"players":[]}"#.utf8)
+        #expect(try SnapshotStore.inGameDate(ofDumpData: noDate) == nil)
+    }
+
+    /// 스냅샷은 실제 시각이 아니라 **인게임 날짜**로 묶인다. 같은 날 두 번 읽어도
+    /// 같은 스쿼드이므로 하나만 남아야 하고, 그래야 보관함이 무한정 커지지 않는다.
+    @Test("같은 인게임 날짜는 한 번만 보관한다")
+    func dedupByInGameDate() throws {
+        let store = tempStore()
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        let file = store.directory.appendingPathComponent("dump.json")
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        try dumpJSON(date: UInt32(2025 << 16 | 193), uids: [1, 2]).write(to: file)
+
+        guard case .archived = try store.archive(dumpAt: file) else {
+            Issue.record("첫 보관은 새로 써야 한다"); return
+        }
+        guard case .alreadyHave = try store.archive(dumpAt: file) else {
+            Issue.record("같은 날짜를 두 번 쓰면 안 된다"); return
+        }
+        #expect(store.all().count == 1)
+
+        // 하루 지나면 새 시점이다.
+        try dumpJSON(date: UInt32(2025 << 16 | 194), uids: [1, 2]).write(to: file)
+        guard case .archived = try store.archive(dumpAt: file) else {
+            Issue.record("다른 날짜는 새로 보관해야 한다"); return
+        }
+        #expect(store.all().count == 2)
+        #expect(store.all().map(\.date) == [day(2025, 193), day(2025, 194)])   // 오래된 것부터
+        #expect(store.latest?.date == day(2025, 194))
+    }
+
+    @Test("압축해 보관한 스냅샷을 그대로 되읽는다")
+    func roundTrip() throws {
+        let store = tempStore()
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        let file = store.directory.appendingPathComponent("dump.json")
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        try dumpJSON(date: UInt32(2025 << 16 | 193), uids: [7, 8, 9]).write(to: file)
+
+        let result = try store.archive(dumpAt: file)
+        let ref = try #require(result.ref)
+        let restored = try store.load(ref)
+        #expect(restored.date == day(2025, 193))
+        #expect(restored.players.count == 3)
+        #expect(restored.me.club == "Juventus")
+        #expect(Set(restored.players.map(\.id)) == [7, 8, 9])
+    }
+}
+
+@Suite("스냅샷 비교")
+struct SnapshotDiffTests {
+    private func player(_ id: UInt32, attr: Int, ca: Int = 120, club: String = "Juventus",
+                        name: String = "Test") -> Player {
+        makePlayer(id: id, firstName: name, lastName: "L\(id)", club: club,
+                   currentAbility: ca, rawAttributeValue: attr,
+                   positionRatings: [Int](repeating: 20, count: 15))
+    }
+
+    private func snap(_ players: [Player], _ doy: Int) -> Snapshot {
+        Snapshot(me: ManagedTeam(manager: "t", club: "Juventus",
+                                 league: "이탈리아 세리에 A", teamID: 881),
+                 date: day(2025, doy), players: players)
+    }
+
+    @Test("성장과 하락을 나누고 움직인 속성을 짚는다")
+    func growth() {
+        let before = snap([player(1, attr: 50, ca: 120), player(2, attr: 60, ca: 140)], 186)
+        let after = snap([player(1, attr: 60, ca: 128), player(2, attr: 55, ca: 136)], 193)
+        let d = SnapshotDiff(from: before, to: after)
+        #expect(d.daysApart == 7)
+        #expect(d.improved.count == 1)
+        #expect(d.improved.first?.player.id == 1)
+        #expect(d.improved.first?.delta ?? 0 > 0)
+        #expect(d.improved.first?.abilityDelta == 8)
+        #expect(!(d.improved.first?.attributes.isEmpty ?? true))
+        #expect(d.declined.count == 1)
+        #expect(d.declined.first?.player.id == 2)
+    }
+
+    /// 이름으로 맞추면 안 된다 — DB에 브레메르가 둘, 콘세이상이 넷 있다.
+    /// 이름 기준 매칭은 한 선수의 성장을 다른 선수 것으로 조용히 갖다 붙인다.
+    @Test("동명이인은 UID로 구분한다")
+    func matchesByIDNotName() {
+        let before = snap([player(1, attr: 50, name: "Bremer"),
+                           player(2, attr: 80, name: "Bremer")], 186)
+        let after = snap([player(1, attr: 55, name: "Bremer"),
+                          player(2, attr: 80, name: "Bremer")], 193)
+        let d = SnapshotDiff(from: before, to: after)
+        #expect(d.improved.count == 1)
+        #expect(d.improved.first?.player.id == 1)      // 2번은 그대로여야 한다
+    }
+
+    @Test("신규·이탈·이동을 각각 잡는다")
+    func arrivalsAndMoves() {
+        let before = snap([player(1, attr: 50), player(2, attr: 50)], 186)
+        let after = snap([player(1, attr: 50),
+                          player(3, attr: 40),                                  // 뉴젠
+                          player(2, attr: 50, club: "Olympique de Marseille")], 193)
+        let d = SnapshotDiff(from: before, to: after)
+        #expect(d.arrivals.map(\.id) == [3])
+        #expect(d.moves.count == 1)
+        #expect(d.moves.first?.player.id == 2)
+        #expect(d.moves.first?.toClub == "Olympique de Marseille")
+    }
+
+    @Test("같은 날짜를 비교하면 변화가 없다")
+    func sameDayIsEmpty() {
+        let a = snap([player(1, attr: 50)], 193)
+        #expect(SnapshotDiff(from: a, to: a).isEmpty)
+        #expect(SnapshotDiff(from: a, to: a).daysApart == 0)
+    }
+}
