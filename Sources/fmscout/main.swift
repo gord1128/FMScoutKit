@@ -1,0 +1,148 @@
+import Foundation
+import FMScoutKit
+
+// Smoke-test harness for FMScoutKit: reads whatever FMProbe last wrote and prints the squad
+// the way the app will eventually talk about it. Deliberately never prints potential ability.
+
+let args = CommandLine.arguments.dropFirst()
+let url = args.first(where: { !$0.hasPrefix("-") }).map { URL(fileURLWithPath: $0) }
+    ?? DumpLoader.defaultURL
+
+let snapshot: Snapshot
+do {
+    snapshot = try DumpLoader.load(from: url)
+} catch {
+    FileHandle.standardError.write(Data("\(error)\n".utf8))
+    exit(1)
+}
+
+func pad(_ s: String, _ n: Int) -> String {
+    // Korean glyphs are double-width in a terminal, so count them twice or columns drift.
+    let w = s.reduce(0) { $0 + ($1.unicodeScalars.first.map { u in
+        (0x1100...0x11FF).contains(u.value) || (0x3000...0x303F).contains(u.value) ||
+        (0xAC00...0xD7AF).contains(u.value) || (0x4E00...0x9FFF).contains(u.value) ? 2 : 1
+    } ?? 1) }
+    return s + String(repeating: " ", count: max(0, n - w))
+}
+
+func money(_ v: Int) -> String {
+    v >= 1_000_000 ? "£\(v / 1_000_000).\((v % 1_000_000) / 100_000)M"
+        : v >= 1_000 ? "£\(v / 1_000)k" : "£\(v)"
+}
+
+let me = snapshot.me
+let squad = snapshot.squad
+print("""
+
+  \(me.club)  ·  \(me.league)
+  감독 \(me.manager)   ·   \(snapshot.date.map(String.init(describing:)) ?? "날짜 불명")   ·   1군 \(squad.count)명   ·   DB \(snapshot.players.count.formatted())명
+""")
+
+// ── squad, by best role ─────────────────────────────────────────────────────
+print("\n  선수단 — 최적 역할 기준 (PA 비표시)")
+print("  " + String(repeating: "─", count: 82))
+for p in squad.sorted(by: { ($0.squadNumber ?? 99) < ($1.squadNumber ?? 99) }) {
+    let no = p.squadNumber.map { String(format: "%2d", $0) } ?? " -"
+    let age = snapshot.age(of: p).map { "\($0)세" } ?? "?"
+    guard let best = p.bestRole() else {
+        print("  #\(no)  \(pad(p.displayName, 22)) \(pad(age, 6)) — 소화 가능 포지션 없음")
+        continue
+    }
+    print("  #\(no)  \(pad(p.displayName, 22)) \(pad(age, 6))"
+          + "\(pad(best.role.koreanName, 22)) \(String(format: "%5.1f", best.score))"
+          + "   CA\(String(format: "%3d", p.currentAbility))  \(money(p.weeklyWage))/주")
+}
+
+// ── leagues ─────────────────────────────────────────────────────────────────
+let table = LeagueTable(players: snapshot.players)
+if let mineLg = table[me.league] {
+    print("\n  리그 수준 — 상위 25% 선수 CA 중앙값 기준 (클럽 단위 집계)")
+    print("  " + String(repeating: "─", count: 82))
+    print("  \(pad("리그", 34))\(pad("클럽", 6))\(pad("수준", 7))\(pad("최고클럽명성", 14))우리 대비")
+    for lg in table.top(10) {
+        let mark = lg.name == me.league ? " ←" : ""
+        print("  \(pad(String(lg.name.prefix(30)), 34))\(pad("\(lg.clubCount)", 6))"
+              + "\(pad(String(format: "%.0f", lg.standard), 7))"
+              + "\(pad(String(format: "%.0f", lg.topClubReputation), 14))"
+              + String(format: "%.2f×", lg.strength(relativeTo: mineLg)) + mark)
+    }
+}
+
+// ── position by position ────────────────────────────────────────────────────
+// Two scopes, because they answer different questions: the league says "am I good", the
+// peer group says "am I good enough to beat the clubs I am racing".
+let myRep = snapshot.squad.first?.clubReputation ?? 0
+let peerScope = BenchmarkScope.peers(of: me, reputation: myRep)
+let analysis = SquadAnalysis(snapshot: snapshot, scope: peerScope)
+let leagueWide = SquadAnalysis(snapshot: snapshot)
+print("\n  포지션별 진단 — \(peerScope.label) 기준  (괄호는 \(me.league) 전체 기준)")
+print("  " + String(repeating: "─", count: 82))
+print("  \(pad("포지션", 14))\(pad("역할", 24))\(pad("주전", 20))\(pad("점수", 8))\(pad("동급", 6))\(pad("리그전체", 9))\(pad("인원", 5))판정")
+for r in analysis.reports {
+    // The league-wide figure alongside it, so the two framings can be read against each other.
+    let wide = leagueWide.reports.first { $0.position == r.position }?.starter
+        .map { String(format: "(%.0f%%)", $0.percentile) } ?? ""
+    guard let s = r.starter else {
+        print("  \(pad(r.position.koreanName, 14))\(pad(r.role.koreanName, 24))\(pad("—", 20))"
+              + "\(pad("—", 8))\(pad("—", 6))\(pad(wide, 9))\(pad("0", 5))공백")
+        continue
+    }
+    print("  \(pad(r.position.koreanName, 14))\(pad(r.role.koreanName, 24))"
+          + "\(pad(s.player.displayName, 20))\(pad(String(format: "%.1f", s.rating.score), 8))"
+          + "\(pad(String(format: "%.0f%%", s.percentile), 6))\(pad(wide, 9))"
+          + "\(pad("\(r.depth)", 5))" + r.verdict.koreanName)
+}
+
+// ── what to do about it ─────────────────────────────────────────────────────
+print("\n  손봐야 할 곳")
+print("  " + String(repeating: "─", count: 82))
+if analysis.concerns.isEmpty {
+    print("  없음 — 전 포지션이 리그 중위권 이상이고 백업도 갖춰져 있다.")
+}
+for r in analysis.concerns.prefix(8) {
+    let s = r.starter
+    let who = s.map { "\($0.player.displayName) \(String(format: "%.0f%%", $0.percentile))" } ?? "주전 없음"
+    let gap = s.map { String(format: "리그 중위 %.1f 대비 %+.1f", r.leagueMedian, $0.rating.score - r.leagueMedian) } ?? ""
+    print("  · \(pad(r.position.koreanName, 12))\(pad(r.verdict.koreanName, 22))\(who)   \(gap)")
+}
+
+let strong = analysis.strengths.prefix(5)
+if !strong.isEmpty {
+    print("\n  강점")
+    print("  " + String(repeating: "─", count: 82))
+    for r in strong {
+        guard let s = r.starter else { continue }
+        print("  · \(pad(r.position.koreanName, 12))\(pad(s.player.displayName, 20))"
+              + String(format: "%.0f%% (%d명 중)", s.percentile, r.sampleSize))
+    }
+}
+print("")
+
+// ── prospects ───────────────────────────────────────────────────────────────
+// Current-ability tables bury the young by construction: a 19-year-old is worse *today* than
+// the 27-year-old ahead of him, which says nothing about whether he is worth keeping. This
+// ranks by what is still to come. The ceiling driving it never leaves FMScoutKit.
+let mine = snapshot.prospects(maxAge: 23, minimumProjectedPercentile: 60,
+                              limit: 10, inSquadOnly: true)
+print("\n  우리 유망주 — 성장 후 예상 (PA 비표시)")
+print("  " + String(repeating: "─", count: 82))
+if mine.isEmpty {
+    print("  해당 없음")
+}
+for p in mine {
+    print("  \(pad(p.player.displayName, 22))\(pad("\(p.age)세", 7))\(pad(p.role.koreanName, 22))"
+          + String(format: "%5.1f → %5.1f  (%+.1f)   리그 %.0f%%",
+                   p.now, p.projected, p.growth, p.projectedPercentile))
+}
+
+let world = snapshot.prospects(maxAge: 20, minimumProjectedPercentile: 90, limit: 10)
+    .filter { $0.player.teamID != snapshot.me.teamID }
+print("\n  영입 후보 유망주 — 20세 이하, 세리에 A 상위 10% 예상")
+print("  " + String(repeating: "─", count: 82))
+if world.isEmpty { print("  해당 없음") }
+for p in world {
+    let club = p.player.club ?? "무소속"
+    print("  \(pad(p.player.displayName, 22))\(pad("\(p.age)세", 7))\(pad(p.role.koreanName, 20))"
+          + "\(pad(club, 24))" + String(format: "%5.1f → %5.1f", p.now, p.projected))
+}
+print("")

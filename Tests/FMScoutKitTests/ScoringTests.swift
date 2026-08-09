@@ -1,0 +1,267 @@
+import Testing
+import Foundation
+@testable import FMScoutKit
+
+@Suite("Role weighting")
+struct RoleWeightTests {
+    @Test("key beats preferred beats neither, and the meta tier multiplies on top")
+    func layering() {
+        let cd = Role.centralDefender
+        #expect(cd.weight(.marking) > cd.weight(.bravery))      // key vs preferred
+        #expect(cd.weight(.bravery) > cd.weight(.crossing))     // preferred vs plain
+        // pace is a meta attribute and merely preferred here, so it still outweighs a plain one
+        #expect(cd.weight(.pace) > cd.weight(.crossing))
+        #expect(cd.weight(.marking) == 1.0 * Weighting.keyMultiplier)
+        #expect(cd.weight(.pace) == 1.5 * Weighting.preferredMultiplier)
+    }
+
+    /// The tiers come from FM-Arena's FM26 testing; if someone retunes them, these keep the
+    /// ordering honest — pace must outrank a merely notable attribute, which must outrank one
+    /// the test never covered.
+    @Test("meta tiers keep FM26's measured ordering")
+    func metaOrdering() {
+        let m = Weighting.metaTier
+        #expect(m[.acceleration]! > m[.jumpingReach]!)
+        #expect(m[.jumpingReach]! > m[.finishing]!)
+        #expect(m[.finishing]! > m[.composure]!)
+        #expect(m[.composure]! > m[.strength]!)
+        #expect(m[.strength]! > m[.passing]!)          // untested ≠ worthless, just unmeasured
+        #expect(m[.passing]! == Weighting.MetaTier.untested.rawValue)
+    }
+
+    /// A rating must not collapse into "how fast is he" — the role has to still decide things.
+    @Test("the meta layer tilts the scale without deciding it")
+    func metaDoesNotDominate() {
+        var natural = [Int](repeating: 1, count: 15)
+        natural[Position.st.rawValue] = 20
+        // 느리지만 마무리가 완벽한 공격수 vs 빠르지만 마무리를 못하는 공격수
+        let finisher = makePlayer(rawAttributeValue: 50,
+                                  attributeOverrides: [.finishing: 100, .offTheBall: 100,
+                                                       .composure: 100, .firstTouch: 100],
+                                  positionRatings: natural)
+        let sprinter = makePlayer(rawAttributeValue: 50,
+                                  attributeOverrides: [.pace: 100, .acceleration: 100],
+                                  positionRatings: natural)
+        #expect(finisher.rating(for: .advancedForward).score
+                > sprinter.rating(for: .advancedForward).score)
+    }
+
+    @Test("outfield roles ignore goalkeeping attributes and vice versa")
+    func attributeSets() {
+        #expect(!Role.centralDefender.scoredAttributes.contains(.reflexes))
+        #expect(Role.goalkeeper.scoredAttributes.contains(.reflexes))
+        #expect(!Role.goalkeeper.scoredAttributes.contains(.finishing))
+    }
+
+    @Test("every position maps to a role that actually lists it")
+    func primaryMapping() {
+        for p in Position.allCases {
+            let r = Role.primary(for: p)
+            #expect(r.positions.contains(p), "\(p.code) → \(r.name) 가 그 포지션을 안 가짐")
+        }
+    }
+}
+
+@Suite("Role rating")
+struct RoleRatingTests {
+    /// The scale has to mean the same thing across roles or percentiles are meaningless.
+    @Test("all attributes at the floor score 0, all at the ceiling score 100")
+    func normalisation() {
+        var natural = [Int](repeating: 1, count: 15)
+        natural[Position.dc.rawValue] = 20
+
+        let worst = makePlayer(rawAttributeValue: 5, positionRatings: natural)   // 표시값 1
+        let best = makePlayer(rawAttributeValue: 100, positionRatings: natural)  // 표시값 20
+        #expect(worst.rating(for: .centralDefender).score == 0)
+        #expect(best.rating(for: .centralDefender).score == 100)
+    }
+
+    @Test("sub-point precision survives — 38 raw is not the same as 40")
+    func precision() {
+        var natural = [Int](repeating: 1, count: 15)
+        natural[Position.dc.rawValue] = 20
+        let a = makePlayer(rawAttributeValue: 38, positionRatings: natural)
+        let b = makePlayer(rawAttributeValue: 40, positionRatings: natural)
+        #expect(a.rating(for: .centralDefender).score < b.rating(for: .centralDefender).score)
+    }
+
+    @Test("playing out of position costs part of the rating")
+    func familiarityDiscount() {
+        var ratings = [Int](repeating: 1, count: 15)
+        ratings[Position.dc.rawValue] = 20      // natural
+        ratings[Position.st.rawValue] = 15      // competent
+        let p = makePlayer(rawAttributeValue: 60, positionRatings: ratings)
+        let asDefender = p.rating(for: .centralDefender)
+        let asStriker = p.rating(for: .advancedForward)
+        #expect(asDefender.familiarity == .natural)
+        #expect(asStriker.familiarity == .competent)
+        #expect(asDefender.effectiveScore == asDefender.score)
+        #expect(asStriker.effectiveScore < asStriker.score)
+    }
+
+    @Test("roles a player cannot fill are left out")
+    func onlyPlayable() {
+        var ratings = [Int](repeating: 1, count: 15)
+        ratings[Position.gk.rawValue] = 20
+        let keeper = makePlayer(rawAttributeValue: 60, positionRatings: ratings)
+        #expect(keeper.bestRole()?.role.id == "gk")
+        #expect(keeper.ratings().allSatisfy { $0.role.positions.contains(.gk) })
+    }
+}
+
+@Suite("Benchmark")
+struct BenchmarkTests {
+    private func pool(_ values: [Int]) -> [Player] {
+        var natural = [Int](repeating: 1, count: 15)
+        natural[Position.dc.rawValue] = 20
+        return values.enumerated().map { i, v in
+            makePlayer(id: UInt32(i + 1), squadNumber: i + 1,
+                       rawAttributeValue: v, positionRatings: natural)
+        }
+    }
+
+    @Test("percentile is the share of the pool beaten")
+    func percentiles() {
+        let players = pool([20, 40, 60, 80, 100])
+        let b = Benchmark(role: .centralDefender, league: "이탈리아 세리에 A", players: players)
+        #expect(b.sampleSize == 5)
+        let worst = players[0].rating(for: .centralDefender).score
+        let best = players[4].rating(for: .centralDefender).score
+        #expect(b.percentile(of: worst) == 0)
+        #expect(b.percentile(of: best) == 80)
+        #expect(b.percentile(of: best + 1) == 100)
+    }
+
+    /// Benchmarking against a league's full registration list — mostly youth and reserves —
+    /// made every first-teamer look elite. Only numbered players belong in the pool.
+    @Test("unregistered players are excluded by default")
+    func registeredOnly() {
+        var natural = [Int](repeating: 1, count: 15)
+        natural[Position.dc.rawValue] = 20
+        let players = [
+            makePlayer(id: 1, squadNumber: 4, rawAttributeValue: 80, positionRatings: natural),
+            makePlayer(id: 2, squadNumber: nil, rawAttributeValue: 10, positionRatings: natural),
+        ]
+        let strict = Benchmark(role: .centralDefender, league: "이탈리아 세리에 A", players: players)
+        let loose = Benchmark(role: .centralDefender, league: "이탈리아 세리에 A",
+                              players: players, registeredOnly: false)
+        #expect(strict.sampleSize == 1)
+        #expect(loose.sampleSize == 2)
+    }
+
+    /// A reserve side plays in a real competition and its players can be well paid, so no wage
+    /// rule will exclude them. Only the team kind says what they are.
+    @Test("reserve and youth sides are excluded outright")
+    func teamKindFilter() {
+        var natural = [Int](repeating: 1, count: 15)
+        natural[Position.dc.rawValue] = 20
+        let players = [
+            makePlayer(id: 1, teamID: 881, squadNumber: 4, weeklyWage: 100_000, teamKind: .firstTeam, rawAttributeValue: 70, positionRatings: natural),
+            makePlayer(id: 2, teamID: 17244, squadNumber: 5, weeklyWage: 100_000, teamKind: .reserves, rawAttributeValue: 70, positionRatings: natural),
+            makePlayer(id: 3, teamID: 17245, squadNumber: 6, weeklyWage: 100_000, teamKind: .youth(11), rawAttributeValue: 70, positionRatings: natural),
+        ]
+        let b = Benchmark(role: .centralDefender, league: "이탈리아 세리에 A", players: players)
+        #expect(b.sampleSize == 1)
+    }
+
+    /// Dumps written before FMProbe 1.17 carry no team kind; the wage cap has to carry it alone.
+    @Test("older dumps still work without the team kind")
+    func teamKindOptional() {
+        var natural = [Int](repeating: 1, count: 15)
+        natural[Position.dc.rawValue] = 20
+        let squad = (0..<40).map { i in
+            makePlayer(id: UInt32(i + 1), teamID: 881, squadNumber: i + 1, weeklyWage: 40_000 - i * 900, teamKind: nil, rawAttributeValue: 70,
+                       positionRatings: natural)
+        }
+        let b = Benchmark(role: .centralDefender, league: "이탈리아 세리에 A", players: squad)
+        #expect(b.sampleSize == 30)
+    }
+
+    @Test("a different league is a different pool")
+    func leagueScoped() {
+        var natural = [Int](repeating: 1, count: 15)
+        natural[Position.dc.rawValue] = 20
+        let players = [
+            makePlayer(id: 1, squadNumber: 4, league: "이탈리아 세리에 A",
+                       rawAttributeValue: 80, positionRatings: natural),
+            makePlayer(id: 2, squadNumber: 5, league: "스페인 프리메라 디비전",
+                       rawAttributeValue: 80, positionRatings: natural),
+        ]
+        #expect(Benchmark(role: .centralDefender, league: "이탈리아 세리에 A",
+                          players: players).sampleSize == 1)
+    }
+}
+
+@Suite("Squad analysis")
+struct SquadAnalysisTests {
+    /// League median alone cannot see a squad whose one soft spot is merely average while
+    /// everything else is elite — that slot is exactly the next signing.
+    ///
+    /// The assertions stay behavioural on purpose. My own squad is part of the league pool, so
+    /// pinning an exact verdict makes the test depend on how many players the fixture invents;
+    /// what has to hold is that the soft spot surfaces and the strong slots do not.
+    @Test("the squad's one soft spot surfaces even when it clears the league median")
+    func relativeWeakness() {
+        var players = [Player]()
+        var uid: UInt32 = 100
+        func add(_ team: UInt32, _ pos: Position, _ raw: Int, wage: Int) {
+            var r = [Int](repeating: 1, count: 15)
+            r[pos.rawValue] = 20
+            players.append(makePlayer(id: uid, teamID: team, squadNumber: Int(uid % 90) + 1,
+                                      weeklyWage: wage,
+                                      rawAttributeValue: raw, positionRatings: r))
+            uid += 1
+        }
+        // Twenty-four rival clubs, one player per position each. Modelling separate clubs
+        // matters: the benchmark trims every *team* to its top earners, so piling a whole
+        // league into one team id would leave thirty arbitrary players standing in for it.
+        for club in 0..<24 {
+            for pos in Position.allCases where pos != .sw {
+                add(UInt32(900 + club), pos, 30 + club * 2, wage: 10_000)
+            }
+        }
+        // Mine: elite everywhere, ordinary at left-back — and two deep so nothing reads as thin.
+        for pos in Position.allCases where pos != .sw {
+            let raw = pos == .dl ? 60 : 95
+            add(881, pos, raw, wage: 10_000)
+            add(881, pos, raw - 4, wage: 9_000)
+        }
+
+        let snap = Snapshot(
+            me: ManagedTeam(manager: "테스트", club: "Juventus",
+                            league: "이탈리아 세리에 A", teamID: 881),
+            date: FMDate(packed: 0x07E9_00BF),
+            players: players)
+        let a = SquadAnalysis(snapshot: snap)
+
+        let lb = try! #require(a.reports.first { $0.position == .dl })
+        let cb = try! #require(a.reports.first { $0.position == .dc })
+
+        // left-back clears the league median, so a median test alone would call it fine…
+        #expect(lb.starter!.percentile > 25)
+        // …but against this squad it is the standout problem
+        #expect(lb.verdict.needsAttention)
+        #expect(a.concerns.contains { $0.position == .dl })
+        #expect(lb.starter!.percentile < cb.starter!.percentile)
+        #expect(!cb.verdict.needsAttention)
+        // and it should be the first thing raised
+        #expect(a.concerns.first?.position == .dl)
+    }
+
+    @Test("a position nobody can fill reads as a gap, not a weakness")
+    func missing() {
+        let snap = Snapshot(
+            me: ManagedTeam(manager: "테스트", club: "Juventus",
+                            league: "이탈리아 세리에 A", teamID: 881),
+            date: nil,
+            players: [makePlayer(id: 1, teamID: 881, squadNumber: 1,
+                                 positionRatings: {
+                                     var r = [Int](repeating: 1, count: 15)
+                                     r[Position.gk.rawValue] = 20
+                                     return r
+                                 }())])
+        let a = SquadAnalysis(snapshot: snap)
+        #expect(a.reports.first { $0.position == .st }?.verdict == .missing)
+        #expect(a.reports.first { $0.position == .gk }?.depth == 1)
+    }
+}

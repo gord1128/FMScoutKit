@@ -1,0 +1,218 @@
+import Foundation
+
+/// Broad position families. Attribute profiles differ sharply between them — a CA 150
+/// centre-back looks nothing like a CA 150 winger — so growth has to be modelled per family
+/// rather than across the whole database.
+public enum PositionGroup: String, CaseIterable, Sendable {
+    case gk, centreBack, fullBack, defensiveMid, centralMid, wide, attackingMid, striker
+
+    public var koreanName: String {
+        switch self {
+        case .gk: "골키퍼";          case .centreBack: "중앙 수비"
+        case .fullBack: "측면 수비";  case .defensiveMid: "수비형 미드"
+        case .centralMid: "중앙 미드"; case .wide: "측면 공격"
+        case .attackingMid: "공격형 미드"; case .striker: "공격수"
+        }
+    }
+
+    public init(_ p: Position) {
+        switch p {
+        case .gk: self = .gk
+        case .sw, .dc: self = .centreBack
+        case .dl, .dr, .wbl, .wbr: self = .fullBack
+        case .dm: self = .defensiveMid
+        case .mc: self = .centralMid
+        case .ml, .mr, .aml, .amr: self = .wide
+        case .amc: self = .attackingMid
+        case .st: self = .striker
+        }
+    }
+}
+
+/// What players at each ability level actually look like, measured from the loaded database.
+///
+/// FM does not expose how potential turns into attributes: potential ability is a ceiling on
+/// current ability, not a promise about passing. But the database answers the question
+/// empirically — a centre-back at CA 170 has a typical profile, and the gap between that and
+/// a prospect's profile today is the growth still available to him.
+///
+/// Rebuilt from every snapshot rather than shipped as a table, so an edited database (a `.fmf`
+/// that rewrites ability) simply produces a curve that matches whatever is actually loaded.
+public struct DevelopmentCurve: Sendable {
+    /// Ability levels the curve is sampled at; values in between are interpolated.
+    static let anchors = [80.0, 110.0, 140.0, 170.0]
+    private static let windows: [(ClosedRange<Int>)] = [65...95, 95...125, 125...155, 155...200]
+    private static let minimumSample = 20
+
+    /// group → attribute → mean raw value at each anchor.
+    private let table: [PositionGroup: [Int: [Double]]]
+
+    public init(players: [Player]) {
+        var acc = [PositionGroup: [Int: [(sum: Double, n: Int)]]]()
+        for g in PositionGroup.allCases {
+            acc[g] = Dictionary(uniqueKeysWithValues: (0..<55).map {
+                ($0, Array(repeating: (sum: 0.0, n: 0), count: Self.anchors.count))
+            })
+        }
+        for p in players {
+            guard p.currentAbility >= 55, p.currentAbility <= 200 else { continue }
+            guard let w = Self.windows.firstIndex(where: { $0.contains(p.currentAbility) })
+            else { continue }
+            // A versatile player informs every family he can actually play in.
+            let groups = Set(p.playablePositions.map(PositionGroup.init))
+            for g in groups {
+                for i in 0..<55 where p.rawAttributes[i] > 0 {
+                    acc[g]![i]![w].sum += Double(p.rawAttributes[i])
+                    acc[g]![i]![w].n += 1
+                }
+            }
+        }
+        var out = [PositionGroup: [Int: [Double]]]()
+        for (g, attrs) in acc {
+            var t = [Int: [Double]]()
+            for (i, buckets) in attrs {
+                var v = buckets.map { $0.n >= Self.minimumSample ? $0.sum / Double($0.n) : Double.nan }
+                // Thin anchors — usually the very top — carry the previous level forward rather
+                // than inventing a number.
+                for k in v.indices where v[k].isNaN {
+                    v[k] = k > 0 ? v[k - 1] : (v.first { !$0.isNaN } ?? 0)
+                }
+                t[i] = v
+            }
+            out[g] = t
+        }
+        self.table = out
+    }
+
+    /// Typical raw value of one attribute for this family at a given ability, interpolated.
+    public func typical(_ attributeIndex: Int, group: PositionGroup, ability: Double) -> Double? {
+        guard let v = table[group]?[attributeIndex], v.count == Self.anchors.count else { return nil }
+        if ability <= Self.anchors[0] { return v[0] }
+        if ability >= Self.anchors.last! { return v.last! }
+        for k in 1..<Self.anchors.count where ability <= Self.anchors[k] {
+            let lo = Self.anchors[k - 1], hi = Self.anchors[k]
+            let t = (ability - lo) / (hi - lo)
+            return v[k - 1] + (v[k] - v[k - 1]) * t
+        }
+        return v.last!
+    }
+}
+
+/// How much of the remaining ceiling a player is still likely to reach.
+///
+/// FM development is front-loaded: the bulk of it happens before the mid-twenties and there is
+/// essentially none left at thirty. A thirty-year-old with headroom on paper will not spend it,
+/// so treating raw potential as reachable would recommend the wrong players.
+public func realisationFactor(age: Int) -> Double {
+    switch age {
+    case ..<18: 1.00
+    case 18...20: 0.95
+    case 21...22: 0.85
+    case 23...24: 0.65
+    case 25...26: 0.40
+    case 27...28: 0.20
+    case 29...30: 0.07
+    default: 0.0
+    }
+}
+
+public extension Player {
+    var positionGroups: Set<PositionGroup> {
+        Set(playablePositions.map(PositionGroup.init))
+    }
+
+    /// The attribute profile this player is likely to end up with.
+    ///
+    /// Growth is applied as the *delta* the curve shows between his ability now and the ability
+    /// he can reach — so his own shape is preserved. A quick, poor-finishing winger stays quick;
+    /// he does not regress towards the average just because the average is his benchmark.
+    /// Attributes never fall, and never pass FM's ceiling of 100.
+    func projectedAttributes(using curve: DevelopmentCurve, age: Int?) -> [Int] {
+        let group = bestPosition.map(PositionGroup.init) ?? .centralMid
+        let realisable = realisationFactor(age: age ?? 24)
+        let target = Double(currentAbility)
+            + Double(max(0, potentialAbility - currentAbility)) * realisable
+        guard target > Double(currentAbility) else { return rawAttributes }
+
+        var out = rawAttributes
+        for i in 0..<55 {
+            guard rawAttributes[i] > 0,
+                  let now = curve.typical(i, group: group, ability: Double(currentAbility)),
+                  let then = curve.typical(i, group: group, ability: target)
+            else { continue }
+            let growth = max(0, then - now)
+            out[i] = min(100, Int((Double(rawAttributes[i]) + growth).rounded()))
+        }
+        return out
+    }
+
+    /// Role fit once this player has developed as far as he realistically will.
+    ///
+    /// The number the user sees is a role score like any other; the ceiling that produced it
+    /// never leaves this module.
+    func projectedRating(for role: Role, using curve: DevelopmentCurve, age: Int?) -> RoleRating {
+        let projected = projectedAttributes(using: curve, age: age)
+        let twin = Player(
+            id: id, firstName: firstName, lastName: lastName, commonName: commonName,
+            nationality: nationality, currentAbility: currentAbility,
+            potentialAbility: potentialAbility, heightCM: heightCM, condition: condition,
+            currentReputation: currentReputation, worldReputation: worldReputation,
+            homeReputation: homeReputation, guideValue: guideValue, transferValue: transferValue,
+            birthDate: birthDate, isFemale: isFemale, club: club, clubCode: clubCode,
+            league: league, clubReputation: clubReputation, teamID: teamID,
+            teamKind: teamKind,
+            weeklyWage: weeklyWage, contractExpiry: contractExpiry, squadNumber: squadNumber,
+            rawAttributes: projected, positionRatings: positionRatings,
+            personalityValues: personalityValues)
+        return twin.rating(for: role)
+    }
+}
+
+/// A player worth developing rather than a player worth picking.
+public struct Prospect: Sendable {
+    public let player: Player
+    public let age: Int
+    public let role: Role
+    public let now: Double
+    public let projected: Double
+    /// How much the role score is expected to improve. This is the whole point of the type:
+    /// it ranks by what is still to come, which a current-ability table can never surface.
+    public var growth: Double { projected - now }
+
+    /// Whether the player is on track to be worth a place in this league.
+    public let projectedPercentile: Double
+}
+
+public extension Snapshot {
+    /// Young players whose projected role fit clears a bar, ranked by how far they still have
+    /// to travel. Anyone old enough that development is finished is excluded outright — their
+    /// ceiling may look high but they will never spend it.
+    func prospects(maxAge: Int = 23, minimumProjectedPercentile: Double = 70,
+                   limit: Int = 20, inSquadOnly: Bool = false) -> [Prospect] {
+        let curve = DevelopmentCurve(players: players)
+        let pool = inSquadOnly ? squad : players
+        var benches = [String: Benchmark]()
+        var out = [Prospect]()
+
+        for p in pool {
+            guard let age = age(of: p), age <= maxAge,
+                  let pos = p.bestPosition else { continue }
+            let role = Role.primary(for: pos)
+            let nowRating = p.rating(for: role)
+            let then = p.projectedRating(for: role, using: curve, age: age)
+            guard then.score > nowRating.score else { continue }
+
+            let key = role.id
+            let bench = benches[key] ?? {
+                let b = Benchmark(role: role, league: me.league, players: players)
+                benches[key] = b
+                return b
+            }()
+            let pct = bench.percentile(of: then.score)
+            guard pct >= minimumProjectedPercentile else { continue }
+            out.append(Prospect(player: p, age: age, role: role, now: nowRating.score,
+                                projected: then.score, projectedPercentile: pct))
+        }
+        return out.sorted { $0.projected > $1.projected }.prefix(limit).map { $0 }
+    }
+}
