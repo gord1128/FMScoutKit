@@ -10,7 +10,21 @@ import Foundation
 /// 실패하면 원본을 그대로 오류에 담는다** — 형식이 바뀌었을 때 추측 대신 사실을 보고
 /// 고치기 위해서다.
 public struct GeminiAdvisor: Advisor {
-    public let model: String
+    /// 시도 순서. **무료 한도는 모델마다 따로 있다** — 하나가 429여도 다음 것은 살아 있다
+    /// (`gemini-3.6-flash`가 소진된 상태에서 lite 세 종이 전부 200을 냈다).
+    /// 그래서 좋은 것부터 쓰고, 막히면 조용히 내려간다.
+    /// **품질 우선, 한도는 폴백.** 좋은 모델이 하루 한도를 다 쓰면 그때 lite로 내려간다.
+    /// lite는 요청 수는 넉넉하지만 수치를 옆줄에서 끌어오는 일이 있어(정리 2명을 3명으로
+    /// 말한 적이 있다) 1순위로 두지 않는다.
+    public static let defaultModels = [
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-flash-lite-latest",
+    ]
+
+    public let models: [String]
+    public var model: String { models[0] }
     private let key: String?
     private let session: URLSession
 
@@ -20,8 +34,8 @@ public struct GeminiAdvisor: Advisor {
          "~/.config/fmscout/gemini.key"]
     }
 
-    public init(model: String = "gemini-3.6-flash", session: URLSession = .shared) {
-        self.model = model
+    public init(models: [String] = GeminiAdvisor.defaultModels, session: URLSession = .shared) {
+        self.models = models.isEmpty ? GeminiAdvisor.defaultModels : models
         self.session = session
         self.key = GeminiAdvisor.findKey()
     }
@@ -106,9 +120,84 @@ public struct GeminiAdvisor: Advisor {
     선수단을 어떻게 운영할지 상의하는 중이다. 매각·방출·영입은 전부 게임 내 조작을 뜻한다.
     """
 
+    // ── 해석 + 답을 한 번에 ─────────────────────────────────────────────────
+
+    /// 질문 하나에 요청 하나. 나눠 부르면 무료 한도가 그대로 절반이 된다.
+    ///
+    /// `unsupported`·`other`면 **모델에게 답을 쓰게 하지 않는다** — 없는 데이터를 물었을 때
+    /// 답을 쓰라고 하면 지어낸다. 그 경우 문구는 앱이 정한다.
+    public func ask(context: String, question: String) async throws -> Answer {
+        let schema: [String: Any] = [
+            "type": "object",
+            "properties": [
+                "kind": ["type": "string",
+                         "enum": QuestionIntent.Kind.allCases.map(\.rawValue)],
+                "players": ["type": "array", "items": ["type": "string"]],
+                "answer": ["type": "string"],
+            ],
+            "required": ["kind", "players", "answer"],
+        ]
+        let prompt = """
+        \(GeminiAdvisor.gameFraming)
+
+        아래 '스쿼드 상태'를 근거로 질문에 답한다. 동시에 질문의 종류와 등장한 선수 이름을 뽑는다.
+
+        kind 판단:
+        - 선수 이름이 하나라도 나오면 aboutPlayers. 평가든 매각이든 재계약이든 영입이든 같다.
+        - 이름 없이 포지션이나 스쿼드를 물으면 squadOrPosition.
+        - 등록 인원·비EU 쿼터는 registration.
+        - unsupported는 **경기 기록·평점·출전 수·이적 예산·스카우트 진행률**을 물었을 때만이다.
+        - 축구와 무관하면 other.
+
+        **중요**: 스쿼드 상태에 답이 없다는 이유로 unsupported를 쓰지 마라.
+        그건 데이터 종류의 문제가 아니라 그 순간 해당 후보가 없다는 뜻일 뿐이다.
+        그런 경우에도 질문 내용대로 분류하고, answer에서 "해당하는 후보가 없다"고 말한다.
+
+        players: 질문에 나온 표기를 그대로 옮긴다. 성을 덧붙이거나 고치지 않는다.
+
+        answer 규칙:
+        - kind가 unsupported나 other면 answer를 빈 문자열로 둔다.
+        - 그 외에는 한국어 3~5문장. 결론을 먼저, 근거를 뒤에.
+        - **상태에 없는 선수 이름이나 숫자를 절대 지어내지 않는다.** 직접 계산하지 않는다.
+        - 물어본 것이 상태에 없으면 없다고 말한다. 비슷한 것으로 대신하지 않는다.
+        - 잠재 능력이나 PA는 언급하지 않는다. 성장은 '성장 여지' 수치로만 말한다.
+
+        스쿼드 상태:
+        \(context)
+
+        질문: \(question)
+        """
+        let text = try await send(prompt, schema: schema)
+        struct Wire: Decodable { let kind: QuestionIntent.Kind; let players: [String]; let answer: String }
+        guard let data = text.data(using: .utf8),
+              let wire = try? JSONDecoder().decode(Wire.self, from: data) else {
+            throw AdvisorError.unexpectedResponse(body: text)
+        }
+        let intent = QuestionIntent(kind: wire.kind, players: wire.players).corrected
+        return Answer(intent: intent, text: wire.answer)
+    }
+
     // ── 전송 ────────────────────────────────────────────────────────────────
 
+    /// 모델을 순서대로 시도한다. 429(한도 소진)만 다음으로 넘어가고, 다른 오류는 즉시 던진다 —
+    /// 형식 오류를 한도 문제로 착각해 사다리를 다 태우면 진짜 원인이 가려진다.
     private func send(_ prompt: String, schema: [String: Any]?) async throws -> String {
+        guard key != nil else { throw AdvisorError.noAPIKey(searched: GeminiAdvisor.keyLocations) }
+        var lastError: Error?
+        for candidate in models {
+            do {
+                return try await send(prompt, schema: schema, model: candidate)
+            } catch AdvisorError.http(let status, let body) where status == 429 {
+                lastError = AdvisorError.http(status: status, body: body)
+                continue
+            }
+        }
+        _ = lastError
+        throw AdvisorError.quotaExhausted(tried: models)
+    }
+
+    private func send(_ prompt: String, schema: [String: Any]?,
+                      model: String) async throws -> String {
         guard let key else { throw AdvisorError.noAPIKey(searched: GeminiAdvisor.keyLocations) }
 
         var body: [String: Any] = ["model": model, "input": prompt]

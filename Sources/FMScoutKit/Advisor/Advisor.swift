@@ -58,6 +58,34 @@ public protocol Advisor: Sendable {
     /// 계산이 끝난 상태를 사람이 읽을 문장으로 옮긴다.
     /// - Parameter context: 규칙 엔진이 만든 사실. 모델은 여기 없는 것을 말해서는 안 된다.
     func narrate(context: String, question: String) async throws -> String
+
+    /// 해석과 답을 **한 번에** 받는다.
+    ///
+    /// 나눠 부르면 질문 하나에 요청 두 개가 나가고, 무료 한도에서는 그게 그대로 절반이다.
+    /// 기본 구현은 나눠 부르므로, 한 번에 할 수 있는 조언자는 이걸 재정의한다.
+    func ask(context: String, question: String) async throws -> Answer
+}
+
+public struct Answer: Sendable {
+    public let intent: QuestionIntent
+    /// `unsupported`·`other`일 때는 비어 있다 — 모델이 답하게 두면 없는 데이터를 지어낸다.
+    public let text: String
+
+    public init(intent: QuestionIntent, text: String) {
+        self.intent = intent
+        self.text = text
+    }
+}
+
+public extension Advisor {
+    func ask(context: String, question: String) async throws -> Answer {
+        let intent = try await classify(question)
+        guard intent.kind != .unsupported, intent.kind != .other else {
+            return Answer(intent: intent, text: "")
+        }
+        return Answer(intent: intent,
+                      text: try await narrate(context: context, question: question))
+    }
 }
 
 public enum AdvisorError: LocalizedError {
@@ -65,6 +93,8 @@ public enum AdvisorError: LocalizedError {
     case http(status: Int, body: String)
     case unexpectedResponse(body: String)
     case blocked(reason: String)
+    /// 모든 모델의 무료 한도를 다 썼다.
+    case quotaExhausted(tried: [String])
 
     public var errorDescription: String? {
         switch self {
@@ -77,6 +107,9 @@ public enum AdvisorError: LocalizedError {
             "응답 형식을 알아보지 못했습니다: \(body.prefix(600))"
         case .blocked(let reason):
             "모델이 응답을 거부했습니다: \(reason)"
+        case .quotaExhausted(let tried):
+            "오늘 무료 한도를 모두 썼습니다 (시도한 모델: \(tried.joined(separator: ", "))). "
+                + "내일 다시 열리거나, 다른 모델을 추가하면 됩니다."
         }
     }
 }

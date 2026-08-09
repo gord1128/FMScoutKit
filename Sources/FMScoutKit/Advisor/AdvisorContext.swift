@@ -27,7 +27,10 @@ public enum AdvisorContext {
                 let g = e.growth.map { String(format: "↗%.1f", $0) } ?? ""
                 return "\(e.player.displayName) \(e.role.koreanName) \(Int(e.percentile))%\(g)"
             }
-            lines.append("\(verdict.koreanName)(\(group.count)명): " + names.joined(separator: ", "))
+            // 집계 수는 넣지 않는다. 화면이 이미 보여 주고, 모델은 셀 필요가 없으며,
+            // 숫자가 하나 늘 때마다 옆줄에서 끌어다 붙일 거리가 하나 늘어난다 —
+            // 실제로 "로테이션 3명"을 "정리 3명"으로 옮겨 말한 적이 있다.
+            lines.append("\(verdict.koreanName): " + names.joined(separator: ", "))
         }
         for e in plan.players(.extend) {
             lines.append("\(e.player.displayName) 사유: \(e.reasons.joined(separator: " / "))")

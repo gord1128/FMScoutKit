@@ -186,22 +186,21 @@ if let i = CommandLine.arguments.firstIndex(of: "--ask"),
     let context = AdvisorContext.brief(snapshot: snapshot, plan: plan)
 
     do {
-        let intent = try await advisor.classify(question)
-        print("\n  질문 해석  \(intent.kind.rawValue)"
-              + (intent.players.isEmpty ? "" : " · \(intent.players.joined(separator: ", "))"))
-        // 모델이 뱉은 이름을 실제 선수로 푼다 — 동명이인이 있으므로 후보를 다 낸다.
-        for name in intent.players {
+        // 질문 하나에 요청 하나 — 무료 한도에서는 이게 곧 두 배다.
+        let answer = try await advisor.ask(context: context, question: question)
+        print("\n  질문 해석  \(answer.intent.kind.rawValue)"
+              + (answer.intent.players.isEmpty ? "" : " · \(answer.intent.players.joined(separator: ", "))"))
+        for name in answer.intent.players {
             let hits = snapshot.find(name: name, limit: 3)
             let who = hits.isEmpty ? "못 찾음"
                 : hits.map { "\($0.displayName) (\($0.club ?? "무소속"))" }.joined(separator: " / ")
             print("             \(name) → \(who)")
         }
-        if intent.kind == .unsupported {
-            print("\n  이 앱에 없는 데이터입니다 — 경기 기록·이적 예산은 아직 읽지 못합니다.")
-            exit(0)
+        if answer.text.isEmpty {
+            print("\n  이 앱에 없는 데이터이거나 범위 밖 질문입니다.\n")
+        } else {
+            print("\n  \(answer.text)\n")
         }
-        let answer = try await advisor.narrate(context: context, question: question)
-        print("\n  \(answer)\n")
     } catch {
         print("\n  실패: \(error.localizedDescription)\n")
         exit(1)
