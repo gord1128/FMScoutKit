@@ -60,6 +60,28 @@ public struct TransferPlan: Sendable {
         public var growth: Double? { projected.map { $0 - score } }
     }
 
+    /// 이 영입이 어느 질문에 대한 답인가.
+    ///
+    /// 한 점수로 줄을 세우면 "지금 누가 제일 나은가"와 "몇 년 뒤 누가 나은가"가 뭉개진다.
+    /// 우승을 노리는 시즌에는 서른넷도 맞는 영입이고, 재건 중이면 스물셋이 맞다 —
+    /// 어느 쪽인지는 사용자가 알지, 우리가 평균을 내서 정할 일이 아니다.
+    public enum Fitness: String, Sendable {
+        /// 지금 우리 최고보다 낫다.
+        case now
+        /// 지금은 아니지만 몇 해 뒤에는 낫다.
+        case later
+        /// 둘 다. 드물고, 그래서 비싸다.
+        case both
+
+        public var koreanName: String {
+            switch self {
+            case .now: "즉시 전력"
+            case .later: "장기 자산"
+            case .both: "즉시 전력 · 장기 자산"
+            }
+        }
+    }
+
     /// Someone worth signing, and whether the club could actually register him.
     public struct Target: Sendable {
         public let player: Player
@@ -82,12 +104,22 @@ public struct TransferPlan: Sendable {
         /// Result of the competition's registration check. `nil` when no rules are known.
         public let registration: SquadRegistration.Verdict?
 
+        /// 어느 질문에 대한 답인가.
+        public let fitness: TransferPlan.Fitness
+        /// 몇 해 동안 지금 우리 최고보다 나은가. 6을 넘으면 `nil` — 그 너머는 추정이 무의미하다.
+        public let usefulYears: Int?
+        /// 이 영입이 자리의 노화를 고치는가. 서른 넘은 주전 자리에 서른 넘은 선수를 넣으면
+        /// 같은 문제를 한 번 더 미루는 것이라, 점수와 별개로 말해 준다.
+        public let solvesSuccession: Bool
+
         public var canRegister: Bool { registration?.fits ?? true }
 
         public init(player: Player, age: Int?, positions: [Position], role: Role,
                     score: Double, percentile: Double, improvement: Double,
                     projected: Double?, monthsLeftOnContract: Int?,
-                    registration: SquadRegistration.Verdict?) {
+                    registration: SquadRegistration.Verdict?,
+                    fitness: TransferPlan.Fitness = .now, usefulYears: Int? = nil,
+                    solvesSuccession: Bool = true) {
             self.player = player
             self.age = age
             self.positions = positions
@@ -98,6 +130,9 @@ public struct TransferPlan: Sendable {
             self.projected = projected
             self.monthsLeftOnContract = monthsLeftOnContract
             self.registration = registration
+            self.fitness = fitness
+            self.usefulYears = usefulYears
+            self.solvesSuccession = solvesSuccession
         }
     }
 }
@@ -125,6 +160,8 @@ public extension TransferPlan {
         let scope = scope ?? .peers(of: me, reputation: reputation)
         let analysis = SquadAnalysis(snapshot: snapshot, scope: scope, tactic: tactic)
         let curve = DevelopmentCurve(players: snapshot.players)
+        let aging = AgeCurve(players: snapshot.players, today: snapshot.date)
+        let careers = CareerCurve(players: snapshot.players, today: snapshot.date)
         let today = snapshot.date
 
         let rules = RegistrationRules[me.league]
@@ -244,11 +281,22 @@ public extension TransferPlan {
                     && p.familiarity(report.position).isPlayable
                     && (allowBiggerClubs || p.clubReputation <= reputation)
             }
+            // 오늘 기준으로만 거르면 **장기 자산이 목록에 오르지도 못한다** — 스무 살짜리는
+            // 지금 우리 주전보다 못한 것이 정상이다. 오늘이든 성장 후든 한 번이라도 기준을
+            // 넘는 선수를 후보에 올리고, 어느 쪽인지는 `fitness`가 말한다.
             let ranked = pool
                 .map { p -> (Player, Double) in (p, p.rating(for: role).score) }
-                .filter { $0.1 >= current + minimumImprovement }
+                .filter { p, today in
+                    if today >= current + minimumImprovement { return true }
+                    guard let age = snapshot.age(of: p), age <= 23 else { return false }
+                    return p.projectedRating(for: role, using: curve, age: age).score
+                        >= current + minimumImprovement
+                }
                 .sorted { $0.1 > $1.1 }
                 .prefix(targetsPerPosition * 4)
+
+            // 이 자리 주전이 몇 살인가 — 서른을 넘겼으면 나이도 함께 고쳐야 할 문제다.
+            let starterAge = report.starter.flatMap { snapshot.age(of: $0.player) }
 
             var kept = 0
             for (p, score) in ranked where kept < targetsPerPosition {
@@ -258,6 +306,30 @@ public extension TransferPlan {
                     let then = p.projectedRating(for: role, using: curve, age: age).score
                     if then > score { projected = then }
                 }
+
+                // 오늘과 앞으로를 따로 잰다. 평균을 내면 두 질문이 뭉개진다.
+                let bar = current + minimumImprovement
+                func scoreIn(_ years: Int) -> Double {
+                    p.projectedRating(for: role, in: years, age: age,
+                                      growth: curve, aging: aging).score
+                }
+                let nowGood = score >= bar
+                // 3년 뒤에도 낫다 — 다만 그때까지 뛰고 있어야 뜻이 있다.
+                let laterGood = scoreIn(3) >= bar
+                    && careers.expectedRemainingYears(at: age ?? 24) >= 3
+                let fitness: Fitness = nowGood && laterGood ? .both : (nowGood ? .now : .later)
+
+                // 몇 해나 쓸 수 있는가 — 우리 최고보다 나은 마지막 해.
+                // **커리어가 먼저 끝난다.** 속성만 보면 서른여덟도 여섯 해를 버티는 것으로
+                // 나오는데, 그 나이의 기대 잔여 연수는 한 해다. 둘 중 짧은 쪽이 답이다.
+                let careerLeft = Int(careers.expectedRemainingYears(at: age ?? 24).rounded())
+                var useful: Int? = nil
+                for y in 0...6 where scoreIn(y) >= bar { useful = y }
+                useful = useful.map { min($0, careerLeft) }
+                if useful == 6 { useful = nil }   // 그 너머는 추정이 무의미하다
+
+                // 서른 넘은 주전 자리에 서른 넘은 선수를 넣으면 문제를 미룬 것이다.
+                let solves = !((starterAge ?? 0) >= 30 && (age ?? 0) >= 29)
                 let verdict = (registration != nil && today != nil)
                     ? registration!.verdict(signing: p, on: today!)
                     : nil
@@ -265,7 +337,9 @@ public extension TransferPlan {
                 targets.append(Target(player: p, age: age, positions: [report.position], role: role,
                                       score: score, percentile: b.percentile(of: score),
                                       improvement: score - current, projected: projected,
-                                      monthsLeftOnContract: left, registration: verdict))
+                                      monthsLeftOnContract: left, registration: verdict,
+                                      fitness: fitness, usefulYears: useful,
+                                      solvesSuccession: solves))
                 kept += 1
             }
         }
@@ -282,7 +356,8 @@ public extension TransferPlan {
                     role: better.role, score: better.score, percentile: better.percentile,
                     improvement: better.improvement, projected: better.projected,
                     monthsLeftOnContract: better.monthsLeftOnContract,
-                    registration: better.registration)
+                    registration: better.registration, fitness: better.fitness,
+                    usefulYears: better.usefulYears, solvesSuccession: better.solvesSuccession)
             } else {
                 merged[t.player.id] = t
                 order.append(t.player.id)

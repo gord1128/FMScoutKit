@@ -177,3 +177,74 @@ struct DevelopmentTests {
         #expect(kid.projected > kid.now)
     }
 }
+
+/// 나이는 순위를 깎는 도구가 아니라 사실이다. 추천은 오늘 기준으로 줄을 세우되,
+/// **어느 질문에 대한 답인지**와 **몇 해나 쓸 수 있는지**를 함께 말해야 한다.
+@Suite("노화와 커리어")
+struct AgingTests {
+
+    /// 나이별 인원이 줄어드는 모습을 만들어 준다 — 실제 덤프에서 관측되는 형태
+    /// (스물여덟 100 → 서른셋 52 → 서른여섯 20 → 서른여덟 10)를 흉내 낸다.
+    private func league() -> [Player] {
+        let shape: [Int: Int] = [24: 120, 25: 120, 26: 120, 27: 120, 28: 120, 29: 103,
+                                 30: 95, 31: 87, 32: 80, 33: 63, 34: 50, 35: 36,
+                                 36: 24, 37: 17, 38: 12, 39: 7, 40: 3]
+        var out = [Player](), id: UInt32 = 1
+        for (age, n) in shape {
+            for _ in 0..<n {
+                // 나이 든 선수일수록 신체가 낮고 정신이 높다 — 단면 자료의 그 모양.
+                let physical = max(20, 75 - (age - 24) * 3)
+                let mental = min(90, 55 + (age - 24) * 2)
+                var attrs = [Int](repeating: 60, count: 55)
+                for a in [Attribute.acceleration, .pace, .stamina] { attrs[a.rawValue] = physical }
+                for a in [Attribute.positioning, .composure, .decisions] { attrs[a.rawValue] = mental }
+                out.append(makePlayer(id: id, birthDate: UInt32((2025 - age) << 16 | 100),
+                                      rawAttributeValue: 60,
+                                      positionRatings: [Int](repeating: 20, count: 15))
+                    .withAttributes(attrs))
+                id += 1
+            }
+        }
+        return out
+    }
+
+    @Test("서른여덟의 잔여 커리어는 한 해 남짓이고, 스물다섯은 넉넉하다")
+    func careersEndBeforeAttributesDo() {
+        let c = CareerCurve(players: league(), today: FMDate(packed: UInt32(2025 << 16 | 100))!)
+        #expect(c.expectedRemainingYears(at: 38) < 2)
+        #expect(c.expectedRemainingYears(at: 33) > 2)
+        #expect(c.expectedRemainingYears(at: 25) >= 10)   // 은퇴가 이유가 되지 않는 나이
+    }
+
+    @Test("신체를 요구하는 역할이 정신을 요구하는 역할보다 크게 깎인다")
+    func declineFollowsWhatTheRoleAsksFor() {
+        let players = league()
+        let today = FMDate(packed: UInt32(2025 << 16 | 100))!
+        let curve = AgeCurve(players: players, today: today)
+        let sprinter = Role(id: "t-fast", name: "Fast", koreanName: "속도형",
+                            positions: [.st], key: [.pace, .acceleration], preferred: [])
+        let reader = Role(id: "t-smart", name: "Smart", koreanName: "판단형",
+                          positions: [.st], key: [.positioning, .decisions], preferred: [])
+        let veteran = players.first { $0.age(on: today) == 32 }!
+        let growth = DevelopmentCurve(players: players)
+
+        let fastNow = veteran.rating(for: sprinter).score
+        let fastLater = veteran.projectedRating(for: sprinter, in: 3, age: 32,
+                                                growth: growth, aging: curve).score
+        let smartNow = veteran.rating(for: reader).score
+        let smartLater = veteran.projectedRating(for: reader, in: 3, age: 32,
+                                                 growth: growth, aging: curve).score
+        #expect(fastLater < fastNow)                       // 속도는 빠진다
+        #expect(smartLater >= smartNow)                    // 판단은 안 빠진다
+        #expect((fastNow - fastLater) > (smartNow - smartLater))
+    }
+
+    @Test("정점 구간에서는 아무 모델도 손대지 않는다")
+    func thePlateauIsLeftAlone() {
+        let players = league()
+        let today = FMDate(packed: UInt32(2025 << 16 | 100))!
+        let curve = AgeCurve(players: players, today: today)
+        let p = players.first { $0.age(on: today) == 25 }!
+        #expect(p.agedAttributes(from: 25, by: 2, using: curve) == p.rawAttributes)
+    }
+}

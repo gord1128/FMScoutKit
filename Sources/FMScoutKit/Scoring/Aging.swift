@@ -1,0 +1,156 @@
+import Foundation
+
+/// 나이가 들면서 속성이 어떻게 변하는가.
+///
+/// 성장은 [[DevelopmentCurve]]가 본다 — 잠재 기량까지 남은 여지를 나이에 따라 얼마나 쓰는가.
+/// 여기서 보는 것은 그 반대쪽, **정점을 지난 뒤의 변화**다. 둘은 겹치지 않게 나눠 쓴다.
+///
+/// 이 곡선이 필요한 이유는 순위를 나이로 깎기 위해서가 아니라, **역할마다 다르게 깎이기**
+/// 때문이다. 역할은 이제 자기가 지명한 속성만으로 채점되므로, 속성 단위로 나이를 먹이면
+/// 가속·속도를 핵심으로 삼는 윙어는 크게 떨어지고 위치선정·침착성을 삼는 센터백은 거의
+/// 떨어지지 않는다. 실제 축구 분석에서 관측되는 것과 같다 — 윙어는 26세 언저리에 정점을
+/// 찍고 가장 빨리 떨어지며, 센터백은 27.5세에 정점을 찍고 가장 천천히 떨어진다.
+///
+/// **한계: 이것은 단면 자료다.** 한 선수를 따라간 것이 아니라, 지금 그 나이에 그 능력대에
+/// *남아 있는* 선수들의 모양이다. 34세에 CA 150인 선수들의 정신 능력이 높은 것은 나이가
+/// 들며 올라서일 수도 있지만, 정신이 받쳐 주지 못한 선수가 그 능력대에서 이미 빠져나갔기
+/// 때문일 수도 있다. 그래서 이 값은 **추정**이고, 화면에서도 그렇게 말해야 한다.
+/// 앱이 스냅샷을 시점별로 쌓고 있으므로, 시즌이 지나면 같은 선수의 실제 변화가 모인다 —
+/// 그때 이 자리를 진짜 곡선으로 갈아 끼우면 된다.
+public struct AgeCurve: Sendable {
+
+    /// 표본을 모으는 나이 지점. 사이는 선형 보간한다.
+    static let anchors: [Double] = [21, 25, 29, 33, 36]
+    private static let window = 2                 // 각 지점 ±2세
+    private static let minimumSample = 40
+    /// 능력대를 좁혀 두지 않으면 "나이 든 선수는 원래 더 잘한다"가 섞여 들어온다.
+    private static let abilityBand = 110...185
+
+    /// attribute index → 각 지점에서의 평균 raw 값. 표본이 모자란 지점은 `nil`.
+    private let table: [Int: [Double?]]
+
+    public init(players: [Player], today: FMDate?) {
+        var acc = [Int: [(sum: Double, n: Int)]]()
+        for i in 0..<55 { acc[i] = Array(repeating: (0, 0), count: Self.anchors.count) }
+
+        for p in players {
+            guard Self.abilityBand.contains(p.currentAbility),
+                  let today, let age = p.age(on: today) else { continue }
+            guard let k = Self.anchors.firstIndex(where: { abs(Double(age) - $0) <= Double(Self.window) })
+            else { continue }
+            for i in 0..<55 where p.rawAttributes[i] > 0 {
+                acc[i]![k].sum += Double(p.rawAttributes[i])
+                acc[i]![k].n += 1
+            }
+        }
+
+        var out = [Int: [Double?]]()
+        for (i, cells) in acc {
+            out[i] = cells.map { $0.n >= Self.minimumSample ? $0.sum / Double($0.n) : nil }
+        }
+        table = out
+    }
+
+    /// 이 나이에서 저 나이로 갈 때 이 속성이 얼마나 변하는지, raw 단위. 자료가 없으면 0.
+    public func delta(_ a: Attribute, from: Int, to: Int) -> Double {
+        guard let level = mean(a, at: Double(from)), let then = mean(a, at: Double(to))
+        else { return 0 }
+        return then - level
+    }
+
+    /// 지점 사이는 보간하고, 양 끝 바깥은 끝 값을 쓴다 — 곡선을 넘겨 추정하지 않는다.
+    private func mean(_ a: Attribute, at age: Double) -> Double? {
+        guard let row = table[a.rawValue] else { return nil }
+        let known = zip(Self.anchors, row).compactMap { anchor, v in v.map { (anchor, $0) } }
+        guard let first = known.first, let last = known.last else { return nil }
+        if age <= first.0 { return first.1 }
+        // 마지막 지점 너머는 마지막 구간의 기울기를 잇는다. 값을 고정해 버리면 서른일곱
+        // 이후로는 하락이 아예 0이 되어, 정작 가장 크게 깎여야 할 나이가 멀쩡해진다.
+        if age >= last.0 {
+            guard known.count >= 2 else { return last.1 }
+            let prev = known[known.count - 2]
+            let slope = (last.1 - prev.1) / (last.0 - prev.0)
+            return last.1 + slope * (age - last.0)
+        }
+        for (lo, hi) in zip(known, known.dropFirst()) where age >= lo.0 && age <= hi.0 {
+            let t = (age - lo.0) / (hi.0 - lo.0)
+            return lo.1 + (hi.1 - lo.1) * t
+        }
+        return nil
+    }
+}
+
+public extension Player {
+
+    /// 나이만 먹었을 때의 속성. 성장은 여기서 다루지 않는다.
+    ///
+    /// **성장과 하락을 한 선수에게 겹쳐 적용하지 않는다.** 스물셋까지는 성장 모델이 답하고,
+    /// 스물여덟부터는 이 곡선이 답하며, 그 사이 네 해는 아무것도 하지 않는다 — 정점 구간이라
+    /// 어느 쪽 모델도 할 말이 없고, 둘을 겹쳐 쓰면 같은 변화를 두 번 세게 된다.
+    func agedAttributes(from age: Int, by years: Int, using curve: AgeCurve) -> [Int] {
+        guard years > 0, age + years > 27 else { return rawAttributes }
+        // 스물여덟이 되기 전 구간은 세지 않는다.
+        let start = max(age, 28)
+        var out = rawAttributes
+        for a in Attribute.allCases {
+            let d = curve.delta(a, from: start, to: age + years)
+            guard d != 0 else { continue }
+            out[a.rawValue] = min(100, max(1, Int((Double(out[a.rawValue]) + d).rounded())))
+        }
+        return out
+    }
+
+    /// 몇 해 뒤 이 역할에서의 점수. 젊으면 성장으로, 정점을 지났으면 하락으로 본다.
+    func projectedRating(for role: Role, in years: Int, age: Int?,
+                         growth: DevelopmentCurve, aging: AgeCurve) -> RoleRating {
+        guard let age else { return rating(for: role) }
+        if age <= 23 {
+            return projectedRating(for: role, using: growth, age: age)
+        }
+        let attrs = agedAttributes(from: age, by: years, using: aging)
+        return withAttributes(attrs).rating(for: role)
+    }
+}
+
+/// 몇 해나 더 뛰는가.
+///
+/// 속성을 아무리 정교하게 투영해도 은퇴는 잡히지 않는다. 서른여덟에게 "앞으로 여섯 해는
+/// 우리 주전보다 낫다"고 말하는 것은 속성 문제가 아니라 **그 선수가 그때 뛰고 있지 않다**는
+/// 문제다.
+///
+/// 그래서 나이별로 **몇 명이나 아직 뛰고 있는지**를 센다. 등번호를 달고 1군에 있는 선수만
+/// 세므로, 이 비율이 떨어지는 것이 곧 은퇴다. 우리 덤프에서는 스물여덟을 100으로 놓을 때
+/// 서른셋 52% · 서른여섯 20% · 서른여덟 10% · 마흔 2%로 떨어진다.
+public struct CareerCurve: Sendable {
+    /// 나이 → 아직 뛰고 있는 선수 수.
+    private let count: [Int: Int]
+
+    public init(players: [Player], today: FMDate?) {
+        var acc = [Int: Int]()
+        for p in players {
+            guard p.squadNumber != nil, p.currentAbility >= 100,
+                  let today, let age = p.age(on: today) else { continue }
+            acc[age, default: 0] += 1
+        }
+        count = acc
+    }
+
+    /// 이 나이에서 앞으로 몇 해나 더 뛸 것으로 보이는가.
+    ///
+    /// 지금 이 나이인 선수 수를 1로 놓고, 그보다 많은 나이에 남아 있는 비율을 모두 더한다 —
+    /// 생존 곡선 아래 면적, 즉 기대 잔여 연수다. 서른 이전에는 은퇴가 사실상 이유가 되지
+    /// 않으므로 넉넉한 값을 돌려주고, 나머지는 곡선이 말하게 둔다.
+    public func expectedRemainingYears(at age: Int) -> Double {
+        guard age >= 28 else { return 12 }
+        // **표본이 적다고 "넉넉하다"로 되돌아가면 안 된다.** 표본이 얇아지는 나이가 바로
+        // 커리어가 끝나가는 나이라, 그 되돌림은 정확히 거꾸로 답한다 — 마흔에게 열두 해가
+        // 남았다고 말하게 된다. 자료가 아예 없을 때만 판단을 포기한다.
+        guard let here = count[age], here > 0 else { return 12 }
+        var years = 0.0
+        for a in (age + 1)...45 {
+            guard let n = count[a] else { continue }
+            years += Double(n) / Double(here)
+        }
+        return years
+    }
+}

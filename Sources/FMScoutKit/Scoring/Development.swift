@@ -151,8 +151,13 @@ public extension Player {
     /// The number the user sees is a role score like any other; the ceiling that produced it
     /// never leaves this module.
     func projectedRating(for role: Role, using curve: DevelopmentCurve, age: Int?) -> RoleRating {
-        let projected = projectedAttributes(using: curve, age: age)
-        let twin = Player(
+        withAttributes(projectedAttributes(using: curve, age: age)).rating(for: role)
+    }
+
+    /// 같은 선수, 속성만 다른 사본. 미래를 재는 모든 곳이 이걸 쓴다 —
+    /// 성장이든 노화든 결국 "속성이 이만큼 달라진 같은 사람"의 점수이기 때문이다.
+    func withAttributes(_ attrs: [Int]) -> Player {
+        Player(
             id: id, firstName: firstName, lastName: lastName, commonName: commonName,
             nationality: nationality, currentAbility: currentAbility,
             potentialAbility: potentialAbility, heightCM: heightCM, condition: condition,
@@ -163,9 +168,8 @@ public extension Player {
             teamID: teamID,
             teamKind: teamKind, squadListConfirmed: squadListConfirmed,
             weeklyWage: weeklyWage, contractExpiry: contractExpiry, squadNumber: squadNumber,
-            rawAttributes: projected, positionRatings: positionRatings,
+            rawAttributes: attrs, positionRatings: positionRatings,
             personalityValues: personalityValues)
-        return twin.rating(for: role)
     }
 }
 
