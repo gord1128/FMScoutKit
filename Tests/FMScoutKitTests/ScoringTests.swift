@@ -501,3 +501,39 @@ struct RenewalTests {
         #expect(soon.urgency > later.urgency)
     }
 }
+
+/// 순위는 **덮는 자리들에서 얻는 개선 폭의 합**으로 매긴다.
+/// 자리 수와 개선 폭은 단위가 달라 섞으려면 가중치가 필요한데, 자리를 더 덮는 값어치는
+/// 이미 개선 폭이라는 같은 단위로 잴 수 있다 — 그래서 더하면 되고, 가중치가 사라진다.
+@Suite("영입 후보 순위")
+struct TargetRankingTests {
+
+    private func target(_ id: UInt32, positions: [Position],
+                        improvement: Double, total: Double? = nil) -> TransferPlan.Target {
+        TransferPlan.Target(
+            player: makePlayer(id: id), age: 25, positions: positions,
+            role: .centreForward, score: 70, percentile: 80,
+            improvement: improvement, totalImprovement: total,
+            projected: nil, monthsLeftOnContract: nil, registration: nil)
+    }
+
+    @Test("한 자리에서 크게 나은 선수가, 두 자리를 조금씩 덮는 선수를 이길 수 있다")
+    func coverageIsNoLongerAnAbsoluteTieBreak() {
+        // 예전 규칙(자리 수 먼저)이라면 두 자리짜리가 무조건 이겼다.
+        let wide = target(1, positions: [.dl, .ml], improvement: 5, total: 8)
+        let deep = target(2, positions: [.st], improvement: 15)
+        #expect(deep.totalImprovement > wide.totalImprovement)
+    }
+
+    @Test("같은 개선 폭이면 자리를 더 덮는 쪽이 앞선다")
+    func coverageStillCountsForWhatItBrings() {
+        let wide = target(1, positions: [.dl, .ml], improvement: 6, total: 11)
+        let single = target(2, positions: [.st], improvement: 6)
+        #expect(wide.totalImprovement > single.totalImprovement)
+    }
+
+    @Test("자리를 하나만 덮으면 합계가 개선 폭 그대로다")
+    func oneSlotMeansNoBonus() {
+        #expect(target(1, positions: [.st], improvement: 7).totalImprovement == 7)
+    }
+}

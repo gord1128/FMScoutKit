@@ -97,8 +97,16 @@ public struct TransferPlan: Sendable {
         public var position: Position { positions[0] }
         public let score: Double
         public let percentile: Double
-        /// How much better than the club's current best in this role.
+        /// How much better than the club's current best in this role — at his best position.
         public let improvement: Double
+        /// 덮는 자리 **전부**에서 얻는 개선 폭의 합.
+        ///
+        /// 순위를 여기서 매긴다. 예전에는 "자리 수 먼저, 그다음 개선 폭"이라 두 자리를 덮는
+        /// +5짜리가 한 자리에서 +15인 선수를 **무조건** 이겼다. 자리 수와 개선 폭은 단위가
+        /// 달라서 섞으려면 가중치가 필요한데, 자리를 더 덮는 값어치는 이미 개선 폭이라는
+        /// 같은 단위로 잴 수 있다 — 그 자리에서 실제로 얻는 만큼이다. 그래서 더한다.
+        /// **가중치가 필요 없어진다.**
+        public let totalImprovement: Double
         public let projected: Double?
         public let monthsLeftOnContract: Int?
         /// Result of the competition's registration check. `nil` when no rules are known.
@@ -116,6 +124,7 @@ public struct TransferPlan: Sendable {
 
         public init(player: Player, age: Int?, positions: [Position], role: Role,
                     score: Double, percentile: Double, improvement: Double,
+                    totalImprovement: Double? = nil,
                     projected: Double?, monthsLeftOnContract: Int?,
                     registration: SquadRegistration.Verdict?,
                     fitness: TransferPlan.Fitness = .now, usefulYears: Int? = nil,
@@ -127,6 +136,7 @@ public struct TransferPlan: Sendable {
             self.score = score
             self.percentile = percentile
             self.improvement = improvement
+            self.totalImprovement = totalImprovement ?? improvement
             self.projected = projected
             self.monthsLeftOnContract = monthsLeftOnContract
             self.registration = registration
@@ -356,7 +366,10 @@ public extension TransferPlan {
                     player: better.player, age: better.age,
                     positions: better.positions + other.positions.filter { !better.positions.contains($0) },
                     role: better.role, score: better.score, percentile: better.percentile,
-                    improvement: better.improvement, projected: better.projected,
+                    improvement: better.improvement,
+                    // 두 자리를 덮으면 두 자리에서 얻는 만큼을 얻는다.
+                    totalImprovement: better.totalImprovement + other.improvement,
+                    projected: better.projected,
                     monthsLeftOnContract: better.monthsLeftOnContract,
                     registration: better.registration, fitness: better.fitness,
                     usefulYears: better.usefulYears, solvesSuccession: better.solvesSuccession)
@@ -365,9 +378,10 @@ public extension TransferPlan {
                 order.append(t.player.id)
             }
         }
-        // 여러 자리를 덮는 선수를 먼저, 그다음 개선 폭 순.
+        // 덮는 자리들에서 얻는 개선 폭의 합으로 줄을 세운다. 자리 수는 그 자체로 우선하지
+        // 않고, 실제로 가져오는 만큼만 값어치를 갖는다.
         self.incoming = order.compactMap { merged[$0] }
-            .sorted { ($0.positions.count, $0.improvement) > ($1.positions.count, $1.improvement) }
+            .sorted { $0.totalImprovement > $1.totalImprovement }
 
         self.team = me
         self.scope = scope
