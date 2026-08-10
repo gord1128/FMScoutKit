@@ -96,9 +96,20 @@ public struct Role: Identifiable, Sendable {
         return meta
     }
 
-    /// Goalkeeping attributes are dead weight for outfielders and vice versa, so each role
-    /// only ever scores over the half of the attribute set that applies to it.
+    /// The attributes this role is actually scored over — its own, and nothing else.
+    ///
+    /// This used to be every attribute that applied to the position (all forty-seven outfield
+    /// ones), with the role merely nudging a handful of weights. That made the role almost
+    /// irrelevant: a Winger and a Playmaking Winger differ by a few multipliers out of
+    /// forty-seven terms, so the same player scored the same to within a tenth of a point in
+    /// either, and choosing a role changed nothing a user could see. FM judges a role on the
+    /// attributes it names; so do we.
+    ///
+    /// A role with nothing named falls back to everything its side of the goalkeeping line,
+    /// which is the old behaviour and is better than dividing by zero.
     public var scoredAttributes: [Attribute] {
+        let named = key.union(preferred)
+        if !named.isEmpty { return Attribute.allCases.filter { named.contains($0) } }
         let gk = positions.contains(.gk)
         return Attribute.allCases.filter { (($0.group == .goalkeeping) == gk) }
     }
