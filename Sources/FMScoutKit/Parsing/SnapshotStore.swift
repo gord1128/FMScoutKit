@@ -64,8 +64,11 @@ public struct SnapshotStore: Sendable {
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = fileURL(for: date)
-        if let existing = ref(at: target) { return .alreadyHave(existing) }
+        if let existing = ref(at: target), !upgrades(target, with: raw) {
+            return .alreadyHave(existing)
+        }
 
+        try? FileManager.default.removeItem(at: target)
         let packed = try (raw as NSData).compressed(using: .zlib) as Data
         // Write beside the target and move into place, so an interrupted archive never leaves a
         // half-written snapshot that later reads as corrupt.
@@ -130,6 +133,29 @@ public struct SnapshotStore: Sendable {
         guard parts.count == 2, let y = Int(parts[0]), let d = Int(parts[1]),
               let packed = UInt32(exactly: y << 16 | d) else { return nil }
         return FMDate(packed: packed)
+    }
+
+    /// Whether a fresh dump of a date already held is worth keeping instead of the stored one.
+    ///
+    /// A date is archived because it cannot be read again once the save moves on, so the stored
+    /// copy normally wins and re-dumping the same day changes nothing. The exception is a probe
+    /// that has learnt to read something new: re-dumping 12 July after the budgets became readable
+    /// should leave the archive better than it was, not silently keep the older, thinner copy.
+    /// Upgrades only ever add — a dump missing what the archive has is never written over it.
+    private func upgrades(_ target: URL, with raw: Data) -> Bool {
+        guard let stored = try? Data(contentsOf: target),
+              let old = try? (stored as NSData).decompressed(using: .zlib) as Data
+        else { return false }
+        return SnapshotStore.hasFinances(inDumpData: raw)
+            && !SnapshotStore.hasFinances(inDumpData: old)
+    }
+
+    /// Whether a dump's `my` block carries the club's money. Peeks the head rather than decoding.
+    static func hasFinances(inDumpData data: Data) -> Bool {
+        let head = data.prefix(4096)
+        guard let text = String(data: head, encoding: .utf8)
+                ?? String(data: head, encoding: .isoLatin1) else { return false }
+        return text.contains("\"transferBudget\":")
     }
 
     /// Pull just the in-game date out of a dump without decoding sixty-eight thousand players.

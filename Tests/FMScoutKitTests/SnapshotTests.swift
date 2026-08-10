@@ -154,3 +154,61 @@ struct SnapshotDiffTests {
         #expect(SnapshotDiff(from: a, to: a).daysApart == 0)
     }
 }
+
+/// 보관은 지나간 인게임 날짜를 붙잡아 두는 일이라, 같은 날을 다시 떠도 보통 아무 일도
+/// 일어나지 않아야 한다. 예외는 프로브가 못 읽던 것을 읽게 됐을 때다.
+@Suite("스냅샷 보관 갱신")
+struct SnapshotUpgradeTests {
+
+    private func dumpJSON(withFinances: Bool) -> Data {
+        let money = withFinances
+            ? ",\"balance\":55906655,\"transferBudget\":23333582,\"wageBudget\":2885592" : ""
+        return Data("""
+        {
+        "my":{"manager":"나","club":"Juventus","league":"세리에 A","team":881,"date":132723393\(money)},
+        "players":[]
+        }
+        """.utf8)
+    }
+
+    @Test("재정이 붙은 덤프는 같은 날짜의 얇은 보관본을 대체한다")
+    func aRicherDumpReplacesTheDayAlreadyHeld() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("fmscout-upgrade-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SnapshotStore(directory: dir)
+        let file = dir.appendingPathComponent("dump.json")
+
+        try dumpJSON(withFinances: false).write(to: file)
+        guard case .archived = try store.archive(dumpAt: file) else {
+            Issue.record("첫 보관이 실패했다"); return
+        }
+        #expect(try store.load(store.all()[0]).me.hasFinances == false)
+
+        try dumpJSON(withFinances: true).write(to: file)
+        guard case .archived = try store.archive(dumpAt: file) else {
+            Issue.record("더 많이 담긴 덤프가 보관되지 않았다"); return
+        }
+        #expect(store.all().count == 1)
+        #expect(try store.load(store.all()[0]).me.hasFinances == true)
+    }
+
+    @Test("얇아진 덤프는 이미 가진 것을 덮지 않는다")
+    func aThinnerDumpNeverOverwrites() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("fmscout-upgrade-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SnapshotStore(directory: dir)
+        let file = dir.appendingPathComponent("dump.json")
+
+        try dumpJSON(withFinances: true).write(to: file)
+        _ = try store.archive(dumpAt: file)
+        try dumpJSON(withFinances: false).write(to: file)
+        guard case .alreadyHave = try store.archive(dumpAt: file) else {
+            Issue.record("얇은 덤프가 보관본을 덮었다"); return
+        }
+        #expect(try store.load(store.all()[0]).me.hasFinances == true)
+    }
+}
