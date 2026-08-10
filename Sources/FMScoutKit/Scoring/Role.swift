@@ -54,18 +54,35 @@ public struct Weighting: Sendable {
 /// A way of playing a position. Key attributes are what the role lives or dies on;
 /// preferred ones separate a good fit from an adequate one.
 public struct Role: Identifiable, Sendable {
+
+    /// FM26은 듀티를 없애고 역할을 국면별로 둘로 나눴다. 한 선수가 공격 시 한 역할,
+    /// 수비 시 다른 역할을 맡는다 — 볼 플레잉 센터백으로 빌드업을 시작하고, 공을 잃으면
+    /// 스토퍼로 나가 끊는 식이다. 두 역할은 요구하는 속성이 다르므로 따로 잰다.
+    public enum Phase: String, Codable, Sendable, CaseIterable {
+        case inPossession, outOfPossession
+
+        public var koreanName: String {
+            switch self {
+            case .inPossession: "공격 시"
+            case .outOfPossession: "수비 시"
+            }
+        }
+    }
+
     public let id: String
     public let name: String
     public let koreanName: String
+    public let phase: Phase
     public let positions: [Position]
     public let key: Set<Attribute>
     public let preferred: Set<Attribute>
 
-    public init(id: String, name: String, koreanName: String,
+    public init(id: String, name: String, koreanName: String, phase: Phase = .inPossession,
                 positions: [Position], key: Set<Attribute>, preferred: Set<Attribute>) {
         self.id = id
         self.name = name
         self.koreanName = koreanName
+        self.phase = phase
         self.positions = positions
         self.key = key
         self.preferred = preferred
@@ -88,104 +105,43 @@ public struct Role: Identifiable, Sendable {
 }
 
 public extension Role {
-    static let all: [Role] = [goalkeeper, centralDefender, ballPlayingDefender, fullBack,
-                              wingBack, defensiveMidfielder, deepLyingPlaymaker, boxToBox,
-                              advancedPlaymaker, winger, insideForward, advancedForward,
-                              targetForward, poacher]
+    /// 역할 전체 — 공격 시 40개 + 수비 시 28개. `Roles+FM26.swift`가 생성한다.
+    static let all: [Role] = inPossessionRoles + outOfPossessionRoles
 
-    static func roles(for p: Position) -> [Role] { all.filter { $0.positions.contains(p) } }
+    static func byID(_ id: String) -> Role? { all.first { $0.id == id } }
 
-    /// The role a position is normally judged by. Picking "the first role that lists this
-    /// position" gave nonsense — a left midfielder measured as a wing-back — because several
-    /// roles legitimately span several slots. The mapping has to be stated, not inferred.
-    static func primary(for p: Position) -> Role {
-        switch p {
-        case .gk: goalkeeper
-        case .sw, .dc: centralDefender
-        case .dl, .dr: fullBack
-        case .wbl, .wbr: wingBack
-        case .dm: defensiveMidfielder
-        case .mc: boxToBox
-        case .ml, .mr: winger
-        case .aml, .amr: insideForward
-        case .amc: advancedPlaymaker
-        case .st: advancedForward
-        }
+    /// 이 포지션에서 고를 수 있는 역할들. 국면을 주면 그쪽만.
+    static func roles(for p: Position, phase: Phase? = nil) -> [Role] {
+        all.filter { $0.positions.contains(p) && (phase == nil || $0.phase == phase) }
     }
 
-    static let goalkeeper = Role(
-        id: "gk", name: "Goalkeeper", koreanName: "골키퍼", positions: [.gk],
-        key: [.reflexes, .handling, .oneOnOnes, .positioning, .concentration, .agility],
-        preferred: [.commandOfArea, .aerialReach, .communication, .anticipation, .decisions,
-                    .kicking, .composure])
+    /// 전술을 모를 때 이 포지션을 재는 기준 역할. 국면마다 하나씩.
+    ///
+    /// "그 포지션을 포함하는 첫 역할"로 고르게 뒀다가 왼쪽 미드가 윙백으로 평가된 적이 있다.
+    /// 매핑은 추론이 아니라 적어 두어야 한다.
+    static func primary(for p: Position, phase: Phase = .inPossession) -> Role {
+        switch (p, phase) {
+        case (.gk, .inPossession): goalkeeper
+        case (.sw, .inPossession), (.dc, .inPossession): centreBack
+        case (.dl, .inPossession), (.dr, .inPossession): fullBack
+        case (.wbl, .inPossession), (.wbr, .inPossession): wingBack
+        case (.dm, .inPossession): defensiveMidfielder
+        case (.mc, .inPossession): centralMidfielder
+        case (.ml, .inPossession), (.mr, .inPossession): wideMidfielder
+        case (.aml, .inPossession), (.amr, .inPossession): winger
+        case (.amc, .inPossession): attackingMidfielder
+        case (.st, .inPossession): centreForward
 
-    static let centralDefender = Role(
-        id: "cd", name: "Central Defender", koreanName: "중앙 수비수", positions: [.dc, .sw],
-        key: [.marking, .tackling, .positioning, .heading, .jumpingReach, .strength, .concentration],
-        preferred: [.anticipation, .decisions, .bravery, .composure, .pace, .acceleration, .aggression])
-
-    static let ballPlayingDefender = Role(
-        id: "bpd", name: "Ball-Playing Defender", koreanName: "볼 플레잉 수비수", positions: [.dc, .sw],
-        key: [.marking, .tackling, .positioning, .passing, .composure, .vision, .heading],
-        preferred: [.firstTouch, .technique, .decisions, .anticipation, .jumpingReach, .strength])
-
-    static let fullBack = Role(
-        id: "fb", name: "Full-Back", koreanName: "풀백", positions: [.dl, .dr],
-        key: [.marking, .tackling, .positioning, .stamina, .workRate, .pace, .acceleration],
-        preferred: [.crossing, .anticipation, .concentration, .teamwork, .decisions, .dribbling])
-
-    static let wingBack = Role(
-        id: "wb", name: "Wing-Back", koreanName: "윙백", positions: [.wbl, .wbr, .dl, .dr, .ml, .mr],
-        key: [.crossing, .dribbling, .stamina, .workRate, .pace, .acceleration, .tackling],
-        preferred: [.passing, .firstTouch, .technique, .teamwork, .offTheBall, .marking, .balance])
-
-    static let defensiveMidfielder = Role(
-        id: "dm", name: "Defensive Midfielder", koreanName: "수비형 미드필더", positions: [.dm, .mc],
-        key: [.tackling, .positioning, .anticipation, .concentration, .teamwork, .workRate],
-        preferred: [.marking, .passing, .composure, .decisions, .strength, .stamina, .aggression])
-
-    static let deepLyingPlaymaker = Role(
-        id: "dlp", name: "Deep-Lying Playmaker", koreanName: "딥라잉 플레이메이커",
-        positions: [.dm, .mc],
-        key: [.passing, .vision, .composure, .firstTouch, .technique, .decisions],
-        preferred: [.anticipation, .teamwork, .positioning, .tackling, .flair, .concentration])
-
-    static let boxToBox = Role(
-        id: "b2b", name: "Box-to-Box Midfielder", koreanName: "박스투박스",
-        positions: [.mc, .dm],
-        key: [.stamina, .workRate, .passing, .tackling, .offTheBall, .teamwork],
-        preferred: [.longShots, .finishing, .dribbling, .strength, .determination, .decisions,
-                    .anticipation, .acceleration])
-
-    static let advancedPlaymaker = Role(
-        id: "ap", name: "Advanced Playmaker", koreanName: "공격형 플레이메이커",
-        positions: [.amc, .mc, .aml, .amr],
-        key: [.passing, .vision, .technique, .firstTouch, .composure, .offTheBall],
-        preferred: [.dribbling, .flair, .decisions, .anticipation, .teamwork, .agility])
-
-    static let winger = Role(
-        id: "w", name: "Winger", koreanName: "윙어", positions: [.aml, .amr, .ml, .mr],
-        key: [.crossing, .dribbling, .pace, .acceleration, .technique, .agility],
-        preferred: [.passing, .firstTouch, .offTheBall, .flair, .stamina, .workRate, .balance])
-
-    static let insideForward = Role(
-        id: "if", name: "Inside Forward", koreanName: "인사이드 포워드", positions: [.aml, .amr],
-        key: [.dribbling, .finishing, .firstTouch, .technique, .acceleration, .pace, .offTheBall],
-        preferred: [.passing, .composure, .flair, .agility, .balance, .longShots])
-
-    static let advancedForward = Role(
-        id: "af", name: "Advanced Forward", koreanName: "전진 공격수", positions: [.st],
-        key: [.finishing, .offTheBall, .composure, .acceleration, .pace, .firstTouch],
-        preferred: [.dribbling, .technique, .anticipation, .decisions, .agility, .balance,
-                    .determination])
-
-    static let targetForward = Role(
-        id: "tf", name: "Target Forward", koreanName: "타깃 공격수", positions: [.st],
-        key: [.heading, .strength, .jumpingReach, .bravery, .offTheBall, .finishing],
-        preferred: [.firstTouch, .composure, .teamwork, .balance, .determination, .aggression])
-
-    static let poacher = Role(
-        id: "poa", name: "Poacher", koreanName: "포처", positions: [.st],
-        key: [.finishing, .offTheBall, .anticipation, .composure],
-        preferred: [.firstTouch, .acceleration, .pace, .heading, .technique, .determination])
+        case (.gk, .outOfPossession): lineHoldingKeeperOOP
+        case (.sw, .outOfPossession), (.dc, .outOfPossession): coveringCentreBackOOP
+        case (.dl, .outOfPossession), (.dr, .outOfPossession): holdingFullBackOOP
+        case (.wbl, .outOfPossession), (.wbr, .outOfPossession): holdingWingBackOOP
+        case (.dm, .outOfPossession): screeningDefensiveMidfielderOOP
+        case (.mc, .outOfPossession): screeningCentralMidfielderOOP
+        case (.ml, .outOfPossession), (.mr, .outOfPossession): trackingWideMidfielderOOP
+        case (.aml, .outOfPossession), (.amr, .outOfPossession): trackingWingerOOP
+        case (.amc, .outOfPossession): trackingAttackingMidfielderOOP
+        case (.st, .outOfPossession): trackingCentreForwardOOP
+        }
+    }
 }

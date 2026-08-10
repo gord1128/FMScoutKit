@@ -6,7 +6,7 @@ import Foundation
 struct RoleWeightTests {
     @Test("key beats preferred beats neither, and the meta tier multiplies on top")
     func layering() {
-        let cd = Role.centralDefender
+        let cd = Role.centreBack
         #expect(cd.weight(.marking) > cd.weight(.bravery))      // key vs preferred
         #expect(cd.weight(.bravery) > cd.weight(.crossing))     // preferred vs plain
         // pace is a meta attribute and merely preferred here, so it still outweighs a plain one
@@ -42,13 +42,13 @@ struct RoleWeightTests {
         let sprinter = makePlayer(rawAttributeValue: 50,
                                   attributeOverrides: [.pace: 100, .acceleration: 100],
                                   positionRatings: natural)
-        #expect(finisher.rating(for: .advancedForward).score
-                > sprinter.rating(for: .advancedForward).score)
+        #expect(finisher.rating(for: .centreForward).score
+                > sprinter.rating(for: .centreForward).score)
     }
 
     @Test("outfield roles ignore goalkeeping attributes and vice versa")
     func attributeSets() {
-        #expect(!Role.centralDefender.scoredAttributes.contains(.reflexes))
+        #expect(!Role.centreBack.scoredAttributes.contains(.reflexes))
         #expect(Role.goalkeeper.scoredAttributes.contains(.reflexes))
         #expect(!Role.goalkeeper.scoredAttributes.contains(.finishing))
     }
@@ -72,8 +72,8 @@ struct RoleRatingTests {
 
         let worst = makePlayer(rawAttributeValue: 5, positionRatings: natural)   // 표시값 1
         let best = makePlayer(rawAttributeValue: 100, positionRatings: natural)  // 표시값 20
-        #expect(worst.rating(for: .centralDefender).score == 0)
-        #expect(best.rating(for: .centralDefender).score == 100)
+        #expect(worst.rating(for: .centreBack).score == 0)
+        #expect(best.rating(for: .centreBack).score == 100)
     }
 
     @Test("sub-point precision survives — 38 raw is not the same as 40")
@@ -82,7 +82,7 @@ struct RoleRatingTests {
         natural[Position.dc.rawValue] = 20
         let a = makePlayer(rawAttributeValue: 38, positionRatings: natural)
         let b = makePlayer(rawAttributeValue: 40, positionRatings: natural)
-        #expect(a.rating(for: .centralDefender).score < b.rating(for: .centralDefender).score)
+        #expect(a.rating(for: .centreBack).score < b.rating(for: .centreBack).score)
     }
 
     @Test("playing out of position costs part of the rating")
@@ -91,8 +91,8 @@ struct RoleRatingTests {
         ratings[Position.dc.rawValue] = 20      // natural
         ratings[Position.st.rawValue] = 15      // competent
         let p = makePlayer(rawAttributeValue: 60, positionRatings: ratings)
-        let asDefender = p.rating(for: .centralDefender)
-        let asStriker = p.rating(for: .advancedForward)
+        let asDefender = p.rating(for: .centreBack)
+        let asStriker = p.rating(for: .centreForward)
         #expect(asDefender.familiarity == .natural)
         #expect(asStriker.familiarity == .competent)
         #expect(asDefender.effectiveScore == asDefender.score)
@@ -104,7 +104,9 @@ struct RoleRatingTests {
         var ratings = [Int](repeating: 1, count: 15)
         ratings[Position.gk.rawValue] = 20
         let keeper = makePlayer(rawAttributeValue: 60, positionRatings: ratings)
-        #expect(keeper.bestRole()?.role.id == "gk")
+        // 골키퍼 역할 중 하나가 나오면 된다. 어느 것이 최고인지는 카탈로그가 바뀌면 달라지지만,
+        // **필드 플레이어 역할이 섞여 나오면 안 된다**는 것은 바뀌지 않는다.
+        #expect(keeper.bestRole()?.role.positions.contains(.gk) == true)
         #expect(keeper.ratings().allSatisfy { $0.role.positions.contains(.gk) })
     }
 }
@@ -152,10 +154,10 @@ struct BenchmarkTests {
     @Test("percentile is the share of the pool beaten")
     func percentiles() {
         let players = pool([20, 40, 60, 80, 100])
-        let b = Benchmark(role: .centralDefender, league: "이탈리아 세리에 A", players: players)
+        let b = Benchmark(role: .centreBack, league: "이탈리아 세리에 A", players: players)
         #expect(b.sampleSize == 5)
-        let worst = players[0].rating(for: .centralDefender).score
-        let best = players[4].rating(for: .centralDefender).score
+        let worst = players[0].rating(for: .centreBack).score
+        let best = players[4].rating(for: .centreBack).score
         #expect(b.percentile(of: worst) == 0)
         #expect(b.percentile(of: best) == 80)
         #expect(b.percentile(of: best + 1) == 100)
@@ -171,8 +173,8 @@ struct BenchmarkTests {
             makePlayer(id: 1, squadNumber: 4, rawAttributeValue: 80, positionRatings: natural),
             makePlayer(id: 2, squadNumber: nil, rawAttributeValue: 10, positionRatings: natural),
         ]
-        let strict = Benchmark(role: .centralDefender, league: "이탈리아 세리에 A", players: players)
-        let loose = Benchmark(role: .centralDefender, league: "이탈리아 세리에 A",
+        let strict = Benchmark(role: .centreBack, league: "이탈리아 세리에 A", players: players)
+        let loose = Benchmark(role: .centreBack, league: "이탈리아 세리에 A",
                               players: players, registeredOnly: false)
         #expect(strict.sampleSize == 1)
         #expect(loose.sampleSize == 2)
@@ -189,7 +191,7 @@ struct BenchmarkTests {
             makePlayer(id: 2, teamID: 17244, squadNumber: 5, weeklyWage: 100_000, teamKind: .reserves, rawAttributeValue: 70, positionRatings: natural),
             makePlayer(id: 3, teamID: 17245, squadNumber: 6, weeklyWage: 100_000, teamKind: .youth(11), rawAttributeValue: 70, positionRatings: natural),
         ]
-        let b = Benchmark(role: .centralDefender, league: "이탈리아 세리에 A", players: players)
+        let b = Benchmark(role: .centreBack, league: "이탈리아 세리에 A", players: players)
         #expect(b.sampleSize == 1)
     }
 
@@ -202,7 +204,7 @@ struct BenchmarkTests {
             makePlayer(id: UInt32(i + 1), teamID: 881, squadNumber: i + 1, weeklyWage: 40_000 - i * 900, teamKind: nil, rawAttributeValue: 70,
                        positionRatings: natural)
         }
-        let b = Benchmark(role: .centralDefender, league: "이탈리아 세리에 A", players: squad)
+        let b = Benchmark(role: .centreBack, league: "이탈리아 세리에 A", players: squad)
         #expect(b.sampleSize == 30)
     }
 
@@ -216,7 +218,7 @@ struct BenchmarkTests {
             makePlayer(id: 2, squadNumber: 5, league: "스페인 프리메라 디비전",
                        rawAttributeValue: 80, positionRatings: natural),
         ]
-        #expect(Benchmark(role: .centralDefender, league: "이탈리아 세리에 A",
+        #expect(Benchmark(role: .centreBack, league: "이탈리아 세리에 A",
                           players: players).sampleSize == 1)
     }
 }

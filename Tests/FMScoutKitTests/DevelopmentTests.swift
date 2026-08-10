@@ -130,7 +130,7 @@ struct DevelopmentTests {
 
         // kept out of the yardstick — the lowest earner past the cap, so he does not get to
         // define the standard he will later be measured against
-        let bench = Benchmark(role: .centralDefender, league: "이탈리아 세리에 A",
+        let bench = Benchmark(role: .centreBack, league: "이탈리아 세리에 A",
                               players: players)
         #expect(bench.sampleSize == 60)          // 30 + 30, the kid trimmed
 
@@ -166,8 +166,8 @@ struct DevelopmentTests {
             players: players)
 
         // the teenager is worse today, full stop
-        #expect(teenager.rating(for: .centralDefender).score
-                < veteran.rating(for: .centralDefender).score)
+        #expect(teenager.rating(for: .centreBack).score
+                < veteran.rating(for: .centreBack).score)
 
         let found = snap.prospects(maxAge: 23, minimumProjectedPercentile: 0, inSquadOnly: true)
         #expect(found.contains { $0.player.id == 8002 })

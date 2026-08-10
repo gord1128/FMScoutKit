@@ -51,16 +51,24 @@ public extension Player {
     }
 
     /// Every role this player is at least competent to fill, best first.
-    func ratings(minimum: Familiarity = .competent) -> [RoleRating] {
+    ///
+    /// **In-possession roles by default.** FM26's out-of-possession roles are defined over two or
+    /// three attributes, so a player scores near the top of them on very little — asked for a
+    /// best role across both sets, half the squad comes back as a Tracking Winger. The defensive
+    /// phase is a real question, but it is a *separate* one: ask it with `phase: .outOfPossession`.
+    func ratings(minimum: Familiarity = .competent,
+                 phase: Role.Phase = .inPossession) -> [RoleRating] {
         Role.all
+            .filter { $0.phase == phase }
             .map { rating(for: $0) }
             .filter { $0.familiarity >= minimum }
             .sorted { $0.effectiveScore > $1.effectiveScore }
     }
 
-    /// The role that gets the most out of this player.
-    func bestRole(minimum: Familiarity = .competent) -> RoleRating? {
-        ratings(minimum: minimum).first
+    /// The role that gets the most out of this player, in one phase of play.
+    func bestRole(minimum: Familiarity = .competent,
+                  phase: Role.Phase = .inPossession) -> RoleRating? {
+        ratings(minimum: minimum, phase: phase).first
     }
 }
 
