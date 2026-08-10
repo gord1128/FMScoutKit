@@ -97,8 +97,10 @@ public enum AdvisorContext {
                 return "\(slot.position.koreanName) \(player.displayName) "
                     + "공격 \(Int(fit.inPossession.score))/수비 \(Int(fit.outOfPossession.score))"
             }
+            // 두 자리까지만. 수비는 이 앱이 답하는 주된 질문이 아니고, 맥락에 줄이 하나 늘 때마다
+            // 모델이 질문과 상관없는 데서 근거를 끌어올 여지가 늘어난다.
             if !exposed.isEmpty {
-                lines.append("공 잃었을 때 약한 자리: " + exposed.joined(separator: " / "))
+                lines.append("공 잃었을 때 약한 자리: " + exposed.prefix(2).joined(separator: " / "))
             }
         }
 
