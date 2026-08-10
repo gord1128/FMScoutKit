@@ -229,3 +229,37 @@ struct NameSearchTests {
         #expect(snap.findOne(name: "프란시스쿠")?.id == 10)
     }
 }
+
+@Suite("금액 센티널")
+struct GuideValueSentinelTests {
+
+    private func dump(gv: UInt32) -> Data {
+        Data("""
+        {
+        "my":{"manager":"나","club":"Juventus","league":"세리에 A","team":881,"date":132723393},
+        "players":[{"uid":1,"first":"A","last":"B","common":"","nat":"","ca":69,"pa":80,
+        "h":180,"cond":9000,"rep":100,"wrep":100,"hrep":100,"gv":\(gv),"xv":4294967295,
+        "dob":129171000,"pers":[12,12,12,12,12,12,12,12],"at":[\(Array(repeating: "50", count: 55).joined(separator: ","))],
+        "po":[\(Array(repeating: "10", count: 15).joined(separator: ","))],
+        "club":"X","code":"X","lg":"L","clubrep":100,"team":9,"tt":0,"sq":5,
+        "wage":1000,"exp":132723393,"cflag":0,"fem":0,"sw":0}]
+        }
+        """.utf8)
+    }
+
+    private func load(_ data: Data) throws -> Player {
+        let url = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("gv-\(UUID().uuidString).json")
+        try data.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        return try DumpLoader.load(from: url).players[0]
+    }
+
+    @Test("3억 고정값은 가격이 아니라 '가격 없음'이다")
+    func theFlatThreeHundredMillionIsNotAPrice() throws {
+        // 이 세이브에서 2,862명이 이 값을 달고 있고 그중엔 CA 69짜리도 있다.
+        #expect(try load(dump(gv: 300_000_000)).guideValue == 0)
+        #expect(try load(dump(gv: .max)).guideValue == 0)
+        #expect(try load(dump(gv: 47_716_667)).guideValue == 47_716_667)
+    }
+}

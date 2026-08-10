@@ -12,8 +12,9 @@ public enum AdvisorContext {
     /// 직접 뒤져** 후보를 실어 준다. 포지션 추출은 사전 조회라 모델을 부를 필요가 없고,
     /// 그래서 호출은 여전히 한 번이다.
     public static func brief(snapshot: Snapshot, plan: TransferPlan,
+                             tactic: Tactic? = nil, currency: Currency = .won,
                              question: String? = nil) -> String {
-        var text = base(snapshot: snapshot, plan: plan)
+        var text = base(snapshot: snapshot, plan: plan, tactic: tactic, currency: currency)
         guard let question else { return text }
 
         let asked = PositionQuery.positions(in: question)
@@ -27,14 +28,9 @@ public enum AdvisorContext {
                     + "(우리 이하 명성 클럽 중에서) 찾지 못함")
                 continue
             }
+            let budget = Budget(snapshot: snapshot)
             let rows = found.map { t -> String in
-                let caution = t.canRegister ? "" : " · 등록 불가"
-                let growth = t.projected.map { String(format: " ↗%.1f", $0 - t.score) } ?? ""
-                let left = t.monthsLeftOnContract.map { $0 <= 12 ? " · 계약 \($0)개월" : "" } ?? ""
-                return "  - \(t.player.displayName) \(t.age.map { "\($0)세" } ?? "") "
-                    + "\(t.player.club ?? "무소속") \(t.player.nationality ?? "") "
-                    + "적합도 \(String(format: "%.1f", t.score))"
-                    + "(현재 최고보다 +\(String(format: "%.1f", t.improvement)))\(growth)\(left)\(caution)"
+                describe(t, budget: budget, currency: currency, squad: snapshot.squad)
             }
             blocks.append("\(position.koreanName) 후보:\n" + rows.joined(separator: "\n"))
         }
@@ -43,14 +39,70 @@ public enum AdvisorContext {
         return text
     }
 
-    private static func base(snapshot: Snapshot, plan: TransferPlan) -> String {
+    /// 후보 한 명을 한 줄로. 이적 계획 화면이 말하는 것과 같은 사실을 같은 순서로 적는다 —
+    /// 사용자가 화면에서 본 것과 조언자가 말하는 것이 어긋나면 둘 다 못 믿게 된다.
+    private static func describe(_ t: TransferPlan.Target, budget: Budget?,
+                                 currency: Currency, squad: [Player]) -> String {
+        var bits = ["\(t.player.displayName) \(t.age.map { "\($0)세" } ?? "")",
+                    t.player.club ?? "무소속",
+                    t.player.nationality ?? ""]
+        bits.append("적합도 \(String(format: "%.1f", t.score))"
+            + "(현재 최고보다 +\(String(format: "%.1f", t.improvement)))")
+        bits.append(t.fitness.koreanName)
+        bits.append(t.usefulYears.map { "쓸 수 있는 기간 \($0)년" } ?? "쓸 수 있는 기간 6년 이상")
+        if let g = t.projected.map({ $0 - t.score }), g > 0 {
+            bits.append(String(format: "성장 여지 +%.1f", g))
+        }
+        if let m = t.monthsLeftOnContract, m <= 12 { bits.append("계약 \(m)개월") }
+        if t.player.guideValue > 0 {
+            var money = "가격 \(Money.short(t.player.guideValue, in: currency))"
+            if let share = budget?.share(ofBudget: t.player.guideValue) {
+                money += "(이적 예산의 \(Int(share * 100))%)"
+            }
+            bits.append(money)
+        }
+        if t.player.weeklyWage > 0 {
+            bits.append("주급 \(Money.weekly(t.player.weeklyWage, in: currency))")
+        }
+        if !t.solvesSuccession { bits.append("이 자리 주전도 서른 넘음 — 승계 안 됨") }
+        if !t.canRegister { bits.append("등록 불가") }
+        return "  - " + bits.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private static func base(snapshot: Snapshot, plan: TransferPlan,
+                             tactic: Tactic?, currency: Currency) -> String {
         var lines = [String]()
         lines.append("구단: \(snapshot.me.club) · \(snapshot.me.league) · "
             + (snapshot.date.map(String.init(describing:)) ?? "?"))
         if let reg = plan.registration { lines.append("등록: \(reg.summary)") }
         lines.append("비교 기준: \(plan.scope.label)")
 
-        let analysis = SquadAnalysis(snapshot: snapshot, scope: plan.scope)
+        // 돈은 이미 사용자 통화로 환산해서 넘긴다. 모델에게 환율을 시키지 않는다.
+        if let b = Budget(snapshot: snapshot) {
+            lines.append("재정: 이적 예산 \(Money.short(b.transfer, in: currency))"
+                + " · 임금 예산 \(Money.weekly(b.wage, in: currency))"
+                + " · 잔고 \(Money.short(b.balance, in: currency))"
+                + " · 선수 급여 합계 \(Money.weekly(b.playerWageBill, in: currency))"
+                + " (임금 예산에는 스태프 급여도 들어가므로 둘을 빼서 여유분을 말하지 말 것)")
+        }
+
+        // 공을 잃었을 때 약해지는 자리. 전술을 적어 두지 않았으면 말할 수 없다.
+        if let tactic {
+            let exposed = tactic.slots.compactMap { slot -> String? in
+                let best = snapshot.squad
+                    .filter { $0.familiarity(slot.position).isPlayable }
+                    .map { ($0, $0.fit(in: slot)) }
+                    .max { $0.1.inPossession.score < $1.1.inPossession.score }
+                guard let (player, fit) = best, fit.defensivelyExposed else { return nil }
+                return "\(slot.position.koreanName) \(player.displayName) "
+                    + "공격 \(Int(fit.inPossession.score))/수비 \(Int(fit.outOfPossession.score))"
+            }
+            if !exposed.isEmpty {
+                lines.append("공 잃었을 때 약한 자리: " + exposed.joined(separator: " / "))
+            }
+        }
+
+        let analysis = SquadAnalysis(snapshot: snapshot, scope: plan.scope, tactic: tactic)
         let weak = analysis.concerns.prefix(3).map { r -> String in
             let who = r.starter.map { " (최고 \($0.player.displayName) \(Int($0.percentile))퍼센타일)" }
                 ?? " (인원 없음)"
@@ -76,13 +128,12 @@ public enum AdvisorContext {
         for e in plan.players(.sell) {
             lines.append("\(e.player.displayName) 사유: \(e.reasons.joined(separator: " / "))")
         }
+        let budget = Budget(snapshot: snapshot)
         for t in plan.incoming.prefix(5) {
             let covers = t.positions.map(\.koreanName).joined(separator: "·")
-            let caution = t.registration?.reasons.first.map { " · \($0)" } ?? ""
-            lines.append("영입 후보: \(t.player.displayName) \(t.age.map { "\($0)세" } ?? "") "
-                + "\(t.player.club ?? "무소속") \(covers) 적합도 \(String(format: "%.1f", t.score)) "
-                + "(현재보다 +\(String(format: "%.1f", t.improvement))) "
-                + (t.canRegister ? "등록 가능" : "등록 불가") + caution)
+            lines.append("영입 후보(\(covers)):"
+                + describe(t, budget: budget, currency: currency, squad: snapshot.squad)
+                    .trimmingCharacters(in: .whitespaces).dropFirst(2))
         }
         return lines.joined(separator: "\n")
     }

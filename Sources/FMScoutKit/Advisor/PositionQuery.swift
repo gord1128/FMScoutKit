@@ -79,6 +79,13 @@ public extension Snapshot {
 
         let ownIDs = Set(players.filter { $0.club == me.club }.map(\.id))
         let curve = DevelopmentCurve(players: players)
+        let aging = AgeCurve(players: players, today: date)
+        let careers = CareerCurve(players: players, today: date)
+        // 이 자리 주전이 몇 살인가 — 승계가 되는 영입인지 판단하는 데 쓴다.
+        let starterAge = squad
+            .filter { $0.familiarity(position).isPlayable }
+            .max { $0.rating(for: role).score < $1.rating(for: role).score }
+            .flatMap { self.age(of: $0) }
         let bench = Benchmark(role: role,
                               scope: .peers(of: me, reputation: reputation),
                               players: players)
@@ -110,11 +117,30 @@ public extension Snapshot {
                 }
                 let months = date.flatMap { d in p.contractExpiry.map { monthsBetween(d, $0) } }
                 let verdict = date.flatMap { today in registration?.verdict(signing: p, on: today) }
+
+                // 이적 계획과 같은 사실을 싣는다 — 질문으로 들어온 자리라고 해서
+                // 후보에 대해 말할 수 있는 것이 줄어들 이유가 없다.
+                func scoreIn(_ years: Int) -> Double {
+                    p.projectedRating(for: role, in: years, age: age,
+                                      growth: curve, aging: aging).score
+                }
+                let left = careers.expectedRemainingYears(at: age ?? 24)
+                let nowGood = score >= ourBest
+                let laterGood = scoreIn(3) >= ourBest && left >= 3
+                let fitness: TransferPlan.Fitness =
+                    nowGood && laterGood ? .both : (nowGood ? .now : .later)
+                var useful: Int? = nil
+                for y in 0...6 where scoreIn(y) >= ourBest { useful = y }
+                useful = useful.map { min($0, Int(left.rounded())) }
+                if useful == 6 { useful = nil }
+
                 return TransferPlan.Target(
                     player: p, age: age, positions: [position], role: role,
                     score: score, percentile: bench.percentile(of: score),
                     improvement: score - ourBest, projected: projected,
-                    monthsLeftOnContract: months, registration: verdict)
+                    monthsLeftOnContract: months, registration: verdict,
+                    fitness: fitness, usefulYears: useful,
+                    solvesSuccession: !((starterAge ?? 0) >= 30 && (age ?? 0) >= 29))
             }
     }
 }

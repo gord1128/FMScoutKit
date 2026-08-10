@@ -199,7 +199,12 @@ extension Player {
             worldReputation: r.wrep,
             homeReputation: r.hrep,
             // FM writes 0xFFFFFFFF for "no value set"; surface that as zero, not 4 billion.
-            guideValue: r.gv == .max ? 0 : Int(r.gv),
+            // It also writes a flat 300,000,000 for another kind of "no price" — 2,862 players
+            // carry it in this save, and they are not a set of superstars: the median is CA 104
+            // and the lowest is a CA 69 Korean lower-league player. Real guide values top out
+            // near £270M (Yamal). Left alone it told the user a fourth-tier full-back costs
+            // £300M, and told the advisor the same, which then said it out loud.
+            guideValue: (r.gv == .max || r.gv == 300_000_000) ? 0 : Int(r.gv),
             transferValue: r.xv == .max ? 0 : Int(r.xv),
             birthDate: FMDate(packed: r.dob),
             isFemale: r.fem != 0,
