@@ -446,3 +446,58 @@ struct TwoPhaseTacticTests {
         #expect(fit.outOfPossession.role.phase == .outOfPossession)
     }
 }
+
+/// 계약이 걸린 선수들의 **순서**. 이적 계획이 "재계약"이라고 말한 뒤에도,
+/// 여름에 넷을 동시에 붙잡을 수는 없으니 어느 쪽이 급한지가 남는다.
+@Suite("재계약 우선순위")
+struct RenewalTests {
+
+    /// 능력에 따라 능력치가 오르는 인구를 만든다 — 그래야 성장 곡선에 기울기가 생긴다.
+    /// 모두 같은 값이면 곡선이 평평해서 "성장 여지"가 0이 되고, 유망주가 유망주로 안 보인다.
+    private func member(id: UInt32, age: Int, ability: Int, expiryYear: Int,
+                        team: UInt32 = 881) -> Player {
+        var ratings = [Int](repeating: 1, count: 15)
+        ratings[Position.st.rawValue] = 20
+        return makePlayer(id: id, teamID: team,
+                          currentAbility: ability, potentialAbility: min(200, ability + 45),
+                          birthDate: UInt32((2025 - age) << 16 | 100),
+                          contractExpiry: UInt32(expiryYear << 16 | 180),
+                          rawAttributeValue: 20 + ability / 3,
+                          positionRatings: ratings)
+    }
+
+    @Test("성장 중인 어린 선수를 지금 백분위로 놓아주지 않는다")
+    func aGrowingProspectIsNotDiscarded() {
+        // 열아홉이 낮은 백분위인 것은 정상이다 — 같은 앱의 다른 화면이 그를 유망주라 부른다.
+        var players = [member(id: 1, age: 19, ability: 95, expiryYear: 2026)]
+        players += (2...11).map { member(id: UInt32($0), age: 27, ability: 150, expiryYear: 2030) }
+        // 배경 인구는 능력을 넓게 흩어 둔다.
+        var id: UInt32 = 20
+        for ability in stride(from: 70, through: 190, by: 5) {
+            for _ in 0..<25 {
+                players.append(member(id: id, age: 26, ability: ability,
+                                      expiryYear: 2030, team: 999))
+                id += 1
+            }
+        }
+        let snap = Snapshot(me: ManagedTeam(manager: "나", club: "Juventus", league: "L", teamID: 881),
+                            date: FMDate(packed: UInt32(2025 << 16 | 100)), players: players)
+        let r = Renewals(snapshot: snap, plan: TransferPlan(snapshot: snap))
+        let kid = r.items.first { $0.player.id == 1 }
+        #expect(kid != nil)
+        #expect(kid?.action != .letGo)
+    }
+
+    @Test("계약이 짧을수록, 대체가 없을수록 급하다")
+    func urgencyRisesWithTimeAndIrreplaceability() {
+        let soon = Renewals.Item(player: member(id: 1, age: 26, ability: 160, expiryYear: 2026),
+                                 age: 26, role: .centreForward, percentile: 90, monthsLeft: 6,
+                                 action: .extend, cover: nil, usefulYears: nil, reasons: [])
+        let later = Renewals.Item(player: member(id: 2, age: 26, ability: 120, expiryYear: 2027),
+                                  age: 26, role: .centreForward, percentile: 60, monthsLeft: 22,
+                                  action: .extend,
+                                  cover: member(id: 3, age: 25, ability: 120, expiryYear: 2030),
+                                  usefulYears: nil, reasons: [])
+        #expect(soon.urgency > later.urgency)
+    }
+}
