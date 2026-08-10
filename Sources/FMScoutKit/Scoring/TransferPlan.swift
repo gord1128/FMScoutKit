@@ -316,13 +316,15 @@ public extension TransferPlan {
                 let nowGood = score >= bar
                 // 3년 뒤에도 낫다 — 다만 그때까지 뛰고 있어야 뜻이 있다.
                 let laterGood = scoreIn(3) >= bar
-                    && careers.expectedRemainingYears(at: age ?? 24) >= 3
+                    && careers.expectedRemainingYears(at: age ?? 24,
+                                                      group: PositionGroup(report.position)) >= 3
                 let fitness: Fitness = nowGood && laterGood ? .both : (nowGood ? .now : .later)
 
                 // 몇 해나 쓸 수 있는가 — 우리 최고보다 나은 마지막 해.
                 // **커리어가 먼저 끝난다.** 속성만 보면 서른여덟도 여섯 해를 버티는 것으로
                 // 나오는데, 그 나이의 기대 잔여 연수는 한 해다. 둘 중 짧은 쪽이 답이다.
-                let careerLeft = Int(careers.expectedRemainingYears(at: age ?? 24).rounded())
+                let careerLeft = Int(careers.expectedRemainingYears(
+                    at: age ?? 24, group: PositionGroup(report.position)).rounded())
                 var useful: Int? = nil
                 for y in 0...6 where scoreIn(y) >= bar { useful = y }
                 useful = useful.map { min($0, careerLeft) }

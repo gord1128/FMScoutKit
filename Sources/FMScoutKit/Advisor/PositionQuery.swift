@@ -124,7 +124,7 @@ public extension Snapshot {
                     p.projectedRating(for: role, in: years, age: age,
                                       growth: curve, aging: aging).score
                 }
-                let left = careers.expectedRemainingYears(at: age ?? 24)
+                let left = careers.expectedRemainingYears(at: age ?? 24, group: PositionGroup(position))
                 let nowGood = score >= ourBest
                 let laterGood = scoreIn(3) >= ourBest && left >= 3
                 let fitness: TransferPlan.Fitness =

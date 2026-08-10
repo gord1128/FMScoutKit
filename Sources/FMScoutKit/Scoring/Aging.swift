@@ -122,17 +122,21 @@ public extension Player {
 /// 세므로, 이 비율이 떨어지는 것이 곧 은퇴다. 우리 덤프에서는 스물여덟을 100으로 놓을 때
 /// 서른셋 52% · 서른여섯 20% · 서른여덟 10% · 마흔 2%로 떨어진다.
 public struct CareerCurve: Sendable {
-    /// 나이 → 아직 뛰고 있는 선수 수.
+    /// 나이 → 아직 뛰고 있는 선수 수. 전체와 포지션군별로 따로 센다.
     private let count: [Int: Int]
+    private let byGroup: [PositionGroup: [Int: Int]]
 
     public init(players: [Player], today: FMDate?) {
-        var acc = [Int: Int]()
+        var all = [Int: Int]()
+        var groups = [PositionGroup: [Int: Int]]()
         for p in players {
             guard p.squadNumber != nil, p.currentAbility >= 100,
                   let today, let age = p.age(on: today) else { continue }
-            acc[age, default: 0] += 1
+            all[age, default: 0] += 1
+            for g in p.positionGroups { groups[g, default: [:]][age, default: 0] += 1 }
         }
-        count = acc
+        count = all
+        byGroup = groups
     }
 
     /// 이 나이에서 앞으로 몇 해나 더 뛸 것으로 보이는가.
@@ -140,12 +144,26 @@ public struct CareerCurve: Sendable {
     /// 지금 이 나이인 선수 수를 1로 놓고, 그보다 많은 나이에 남아 있는 비율을 모두 더한다 —
     /// 생존 곡선 아래 면적, 즉 기대 잔여 연수다. 서른 이전에는 은퇴가 사실상 이유가 되지
     /// 않으므로 넉넉한 값을 돌려주고, 나머지는 곡선이 말하게 둔다.
-    public func expectedRemainingYears(at age: Int) -> Double {
+    /// 포지션군을 주면 그 군의 곡선을 쓴다.
+    ///
+    /// **골키퍼는 확연히 오래 뛴다** — 이 덤프에서 서른둘의 기대 잔여가 골키퍼 3.9년,
+    /// 필드 플레이어 2.5년이고, 서른여덟에도 골키퍼는 35%가 남아 있는 데 반해 필드는
+    /// 7.6%다. 섞어서 재면 서른둘 골키퍼가 3년 뒤 은퇴한 것으로 나온다.
+    /// 표본이 얇은 군은 전체 곡선으로 물러난다.
+    public func expectedRemainingYears(at age: Int, group: PositionGroup? = nil) -> Double {
         guard age >= 28 else { return 12 }
+        if let group, let table = byGroup[group], (table[age] ?? 0) >= 30 {
+            return remaining(at: age, in: table)
+        }
+        return remaining(at: age, in: count)
+    }
+
+    private func remaining(at age: Int, in count: [Int: Int]) -> Double {
         // **표본이 적다고 "넉넉하다"로 되돌아가면 안 된다.** 표본이 얇아지는 나이가 바로
         // 커리어가 끝나가는 나이라, 그 되돌림은 정확히 거꾸로 답한다 — 마흔에게 열두 해가
         // 남았다고 말하게 된다. 자료가 아예 없을 때만 판단을 포기한다.
         guard let here = count[age], here > 0 else { return 12 }
+        _ = ()
         var years = 0.0
         for a in (age + 1)...45 {
             guard let n = count[a] else { continue }

@@ -248,3 +248,95 @@ struct AgingTests {
         #expect(p.agedAttributes(from: 25, by: 2, using: curve) == p.rawAttributes)
     }
 }
+
+/// 지금 약한 자리가 아니라 **곧 빌 자리**를 찾는다. 유벤투스처럼 젊은 스쿼드에서는
+/// 아무것도 안 나오는 것이 정답이므로, 늙은 스쿼드를 만들어 확인한다.
+@Suite("승계")
+struct SuccessionTests {
+
+    private func squad(starterAge: Int, heirAge: Int?) -> Snapshot {
+        var players = [Player]()
+        var id: UInt32 = 1
+        func add(age: Int, quality: Int, position: Position) {
+            var ratings = [Int](repeating: 1, count: 15)
+            ratings[position.rawValue] = 20
+            players.append(makePlayer(id: id, teamID: 881,
+                                      birthDate: UInt32((2025 - age) << 16 | 100),
+                                      rawAttributeValue: quality,
+                                      positionRatings: ratings))
+            id += 1
+        }
+        add(age: starterAge, quality: 80, position: .st)
+        if let heirAge { add(age: heirAge, quality: 78, position: .st) }
+        // 곡선을 세울 배경 인구. 나이가 들수록 줄어들고 신체가 빠진다.
+        for age in 20...40 {
+            let n = max(2, 60 - max(0, age - 28) * 5)
+            for _ in 0..<n {
+                var attrs = [Int](repeating: 60, count: 55)
+                for a in [Attribute.acceleration, .pace] {
+                    attrs[a.rawValue] = max(20, 75 - max(0, age - 26) * 4)
+                }
+                var ratings = [Int](repeating: 1, count: 15)
+                ratings[Position.st.rawValue] = 20
+                players.append(makePlayer(id: id, teamID: 999,
+                                          birthDate: UInt32((2025 - age) << 16 | 100),
+                                          positionRatings: ratings).withAttributes(attrs))
+                id += 1
+            }
+        }
+        let me = ManagedTeam(manager: "나", club: "Juventus", league: "L", teamID: 881)
+        return Snapshot(me: me, date: FMDate(packed: UInt32(2025 << 16 | 100)), players: players)
+    }
+
+    private var tactic: Tactic {
+        Tactic(name: "시험", slots: [.init(position: .st, roleID: "poacher")])
+    }
+
+    @Test("젊은 주전이 있는 자리는 조용하다")
+    func aYoungStarterRaisesNothing() {
+        let s = Succession(snapshot: squad(starterAge: 24, heirAge: nil),
+                           tactic: tactic, horizon: 3)
+        #expect(s.openings.isEmpty)
+    }
+
+    @Test("주전이 그때 은퇴해 있으면 자리가 빈다")
+    func aStarterWhoRetiresOpensTheSlot() {
+        let s = Succession(snapshot: squad(starterAge: 38, heirAge: nil),
+                           tactic: tactic, horizon: 3)
+        #expect(s.openings.count == 1)
+        #expect(s.openings.first?.scoreThen == nil)      // 그때 뛰고 있지 않다
+        #expect(s.openings.first?.needsSigning == true)  // 물려받을 사람도 없다
+    }
+
+    @Test("물려받을 사람이 있으면 영입까지 필요하지는 않다")
+    func anHeirMeansNoSigningIsNeeded() {
+        let s = Succession(snapshot: squad(starterAge: 38, heirAge: 25),
+                           tactic: tactic, horizon: 3)
+        #expect(s.openings.count == 1)
+        #expect(s.openings.first?.needsSigning == false)
+        #expect(s.openings.first?.heir != nil)
+    }
+
+    @Test("골키퍼는 필드 플레이어보다 오래 뛴다")
+    func keepersLastLonger() {
+        // 실제 덤프에서 서른둘 기대 잔여가 골키퍼 3.9년 · 필드 2.5년이었다.
+        // 섞어 재면 서른둘 골키퍼가 3년 뒤 은퇴한 것으로 나온다.
+        var players = [Player](), id: UInt32 = 1
+        for age in 28...40 {
+            let keepers = max(3, 40 - (age - 28) * 2)      // 골키퍼는 천천히 줄고
+            let outfield = max(1, 40 - (age - 28) * 6)     // 필드는 빨리 준다
+            for (n, pos) in [(keepers, Position.gk), (outfield, Position.st)] {
+                for _ in 0..<n {
+                    var ratings = [Int](repeating: 1, count: 15)
+                    ratings[pos.rawValue] = 20
+                    players.append(makePlayer(id: id, birthDate: UInt32((2025 - age) << 16 | 100),
+                                              positionRatings: ratings))
+                    id += 1
+                }
+            }
+        }
+        let c = CareerCurve(players: players, today: FMDate(packed: UInt32(2025 << 16 | 100))!)
+        #expect(c.expectedRemainingYears(at: 32, group: .gk)
+                > c.expectedRemainingYears(at: 32, group: .striker))
+    }
+}
