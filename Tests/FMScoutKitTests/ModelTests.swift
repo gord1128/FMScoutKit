@@ -143,6 +143,7 @@ func makePlayer(
     potentialAbility: Int = 170,
     birthDate: UInt32 = 0x07CD_004D,      // 1997-03-18 → 2025 기준 28세
     weeklyWage: Int = 100_000,
+    guideValue: Int = 1_000_000,
     teamKind: TeamKind? = .firstTeam,
     squadListConfirmed: Bool? = nil,
     rawAttributeValue: Int = 50,
@@ -157,7 +158,7 @@ func makePlayer(
         currentAbility: currentAbility, potentialAbility: potentialAbility,
         heightCM: 185, condition: 9000,
         currentReputation: 5000, worldReputation: 3000, homeReputation: 6000,
-        guideValue: 1_000_000, transferValue: 2_000_000, birthDate: FMDate(packed: birthDate),
+        guideValue: guideValue, transferValue: 2_000_000, birthDate: FMDate(packed: birthDate),
         isFemale: false, club: club, clubCode: "JUV", league: league,
         clubReputation: clubReputation, parentClub: parentClub, teamID: teamID, teamKind: teamKind, squadListConfirmed: squadListConfirmed,
         weeklyWage: weeklyWage,

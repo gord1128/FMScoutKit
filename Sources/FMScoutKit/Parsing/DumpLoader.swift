@@ -8,11 +8,27 @@ public struct ManagedTeam: Sendable, Hashable {
     public let league: String
     public let teamID: UInt32
 
-    public init(manager: String, club: String, league: String, teamID: UInt32) {
+    /// What the club has, in pounds — the game keeps every amount in pounds whatever currency it
+    /// displays, so these sit in the same unit as wages and guide values and can be compared with
+    /// them directly. Zero when the dump predates FMProbe 1.28, which is why nothing here may
+    /// assume a budget was read: a club with no money and a club we could not read look alike.
+    public let balance: Int
+    public let transferBudget: Int
+    /// Per week, like every wage in the game.
+    public let wageBudget: Int
+
+    /// Whether the club's finances were read at all. Old dumps carry none.
+    public var hasFinances: Bool { balance != 0 || transferBudget != 0 || wageBudget != 0 }
+
+    public init(manager: String, club: String, league: String, teamID: UInt32,
+                balance: Int = 0, transferBudget: Int = 0, wageBudget: Int = 0) {
         self.manager = manager
         self.club = club
         self.league = league
         self.teamID = teamID
+        self.balance = balance
+        self.transferBudget = transferBudget
+        self.wageBudget = wageBudget
     }
 }
 
@@ -127,7 +143,10 @@ public enum DumpLoader {
         }
         return Snapshot(
             me: ManagedTeam(manager: raw.my.manager, club: raw.my.club,
-                            league: raw.my.league, teamID: raw.my.team),
+                            league: raw.my.league, teamID: raw.my.team,
+                            balance: raw.my.balance ?? 0,
+                            transferBudget: raw.my.transferBudget ?? 0,
+                            wageBudget: raw.my.wageBudget ?? 0),
             date: raw.my.date.flatMap(FMDate.init(packed:)),
             players: raw.players.compactMap(Player.init(raw:))
         )
@@ -142,6 +161,8 @@ struct RawDump: Decodable {
     struct My: Decodable {
         let manager: String, club: String, league: String, team: UInt32
         let date: UInt32?          // absent in dumps written before FMProbe 1.9
+        // absent before FMProbe 1.28
+        let balance: Int?, transferBudget: Int?, wageBudget: Int?
     }
     let my: My
     let players: [RawPlayer]
