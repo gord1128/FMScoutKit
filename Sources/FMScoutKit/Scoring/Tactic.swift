@@ -21,32 +21,67 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
         self.slots = slots
     }
 
+    /// 한 사람이 맡는 자리. FM26은 공격 시와 수비 시에 **포메이션이 다를 수 있어서**,
+    /// 같은 선수가 두 국면에서 다른 자리에 서고 다른 역할을 맡는다 — 윙어가 공격 시에는
+    /// 앞에 서다가 공을 잃으면 미드필드로 내려오는 식이다. 그래서 슬롯이 두 벌을 들고 있다.
+    ///
+    /// 수비 쪽을 안 적으면 공격 쪽과 같은 자리로 보고, 역할은 그 자리의 기본 수비 역할로 본다.
+    /// 대부분의 사용자가 처음에는 공격 형태만 적을 것이므로, **그 상태로도 답이 나와야 한다.**
     public struct Slot: Codable, Sendable, Equatable, Identifiable {
         public var id: UUID
         public var position: Position
         /// ``Role/id``. 역할 정의가 바뀌어도 저장본이 깨지지 않도록 문자열로 둔다.
         public var roleID: String
+        /// 수비 시 자리. `nil`이면 공격 시와 같다.
+        public var oopPosition: Position?
+        /// 수비 시 역할. `nil`이면 그 자리의 기본 수비 역할.
+        public var oopRoleID: String?
 
-        public init(id: UUID = UUID(), position: Position, roleID: String) {
+        public init(id: UUID = UUID(), position: Position, roleID: String,
+                    oopPosition: Position? = nil, oopRoleID: String? = nil) {
             self.id = id
             self.position = position
             self.roleID = roleID
+            self.oopPosition = oopPosition
+            self.oopRoleID = oopRoleID
         }
 
-        public var role: Role {
-            Role.all.first { $0.id == roleID } ?? Role.primary(for: position)
+        public func position(in phase: Role.Phase) -> Position {
+            phase == .inPossession ? position : (oopPosition ?? position)
         }
+
+        public func role(in phase: Role.Phase) -> Role {
+            let at = position(in: phase)
+            let id = phase == .inPossession ? roleID : oopRoleID
+            if let id, let found = Role.byID(id), found.phase == phase { return found }
+            return Role.primary(for: at, phase: phase)
+        }
+
+        public var role: Role { role(in: .inPossession) }
     }
 
-    /// 이 전술이 이 포지션에 시키는 역할. 같은 자리가 둘이면 첫 번째.
-    public func role(for position: Position) -> Role? {
-        slots.first { $0.position == position }?.role
+    /// 이 전술이 이 자리에 시키는 역할. 같은 자리가 둘이면 첫 번째.
+    public func role(for position: Position, phase: Role.Phase = .inPossession) -> Role? {
+        slots.first { $0.position(in: phase) == position }?.role(in: phase)
     }
 
-    /// 전술이 실제로 쓰는 자리들.
-    public var positions: [Position] {
+    /// 전술이 실제로 쓰는 자리들. 국면마다 다를 수 있다.
+    public func positions(in phase: Role.Phase = .inPossession) -> [Position] {
         var seen = [Position]()
-        for s in slots where !seen.contains(s.position) { seen.append(s.position) }
+        for s in slots {
+            let p = s.position(in: phase)
+            if !seen.contains(p) { seen.append(p) }
+        }
+        return seen
+    }
+
+    public var positions: [Position] { positions(in: .inPossession) }
+
+    /// 두 국면에서 쓰는 자리 전부. 스쿼드를 진단할 때는 이쪽을 봐야 한다 —
+    /// 공격 형태에만 나오는 자리도, 수비 형태에만 나오는 자리도 사람이 필요하다.
+    public var allPositions: [Position] {
+        var seen = positions(in: .inPossession)
+        for p in positions(in: .outOfPossession) where !seen.contains(p) { seen.append(p) }
         return seen
     }
 
@@ -56,39 +91,39 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
 
     public static let presets: [Tactic] = [
         Tactic(name: "4-2-3-1", slots: [
-            .init(position: .gk, roleID: "gk"),
-            .init(position: .dl, roleID: "fb"), .init(position: .dc, roleID: "cd"),
-            .init(position: .dc, roleID: "bpd"), .init(position: .dr, roleID: "fb"),
-            .init(position: .dm, roleID: "dm"), .init(position: .mc, roleID: "dlp"),
-            .init(position: .aml, roleID: "if"), .init(position: .amc, roleID: "ap"),
-            .init(position: .amr, roleID: "if"),
-            .init(position: .st, roleID: "af"),
+            .init(position: .gk, roleID: "goalkeeper"),
+            .init(position: .dl, roleID: "fullBack"), .init(position: .dc, roleID: "centreBack"),
+            .init(position: .dc, roleID: "ballPlayingCentreBack"), .init(position: .dr, roleID: "fullBack"),
+            .init(position: .dm, roleID: "defensiveMidfielder"), .init(position: .mc, roleID: "deepLyingPlaymaker"),
+            .init(position: .aml, roleID: "insideForward"), .init(position: .amc, roleID: "advancedPlaymaker"),
+            .init(position: .amr, roleID: "insideForward"),
+            .init(position: .st, roleID: "centreForward"),
         ]),
         Tactic(name: "4-3-3", slots: [
-            .init(position: .gk, roleID: "gk"),
-            .init(position: .dl, roleID: "fb"), .init(position: .dc, roleID: "cd"),
-            .init(position: .dc, roleID: "cd"), .init(position: .dr, roleID: "fb"),
-            .init(position: .dm, roleID: "dm"), .init(position: .mc, roleID: "b2b"),
-            .init(position: .mc, roleID: "ap"),
-            .init(position: .aml, roleID: "w"), .init(position: .amr, roleID: "w"),
-            .init(position: .st, roleID: "af"),
+            .init(position: .gk, roleID: "goalkeeper"),
+            .init(position: .dl, roleID: "fullBack"), .init(position: .dc, roleID: "centreBack"),
+            .init(position: .dc, roleID: "centreBack"), .init(position: .dr, roleID: "fullBack"),
+            .init(position: .dm, roleID: "defensiveMidfielder"), .init(position: .mc, roleID: "boxToBoxMidfielder"),
+            .init(position: .mc, roleID: "advancedPlaymaker"),
+            .init(position: .aml, roleID: "winger"), .init(position: .amr, roleID: "winger"),
+            .init(position: .st, roleID: "centreForward"),
         ]),
         Tactic(name: "3-5-2", slots: [
-            .init(position: .gk, roleID: "gk"),
-            .init(position: .dc, roleID: "cd"), .init(position: .dc, roleID: "bpd"),
-            .init(position: .dc, roleID: "cd"),
-            .init(position: .wbl, roleID: "wb"), .init(position: .wbr, roleID: "wb"),
-            .init(position: .dm, roleID: "dm"), .init(position: .mc, roleID: "b2b"),
-            .init(position: .amc, roleID: "ap"),
-            .init(position: .st, roleID: "af"), .init(position: .st, roleID: "tf"),
+            .init(position: .gk, roleID: "goalkeeper"),
+            .init(position: .dc, roleID: "centreBack"), .init(position: .dc, roleID: "ballPlayingCentreBack"),
+            .init(position: .dc, roleID: "centreBack"),
+            .init(position: .wbl, roleID: "wingBack"), .init(position: .wbr, roleID: "wingBack"),
+            .init(position: .dm, roleID: "defensiveMidfielder"), .init(position: .mc, roleID: "boxToBoxMidfielder"),
+            .init(position: .amc, roleID: "advancedPlaymaker"),
+            .init(position: .st, roleID: "centreForward"), .init(position: .st, roleID: "targetForward"),
         ]),
         Tactic(name: "4-4-2", slots: [
-            .init(position: .gk, roleID: "gk"),
-            .init(position: .dl, roleID: "fb"), .init(position: .dc, roleID: "cd"),
-            .init(position: .dc, roleID: "cd"), .init(position: .dr, roleID: "fb"),
-            .init(position: .ml, roleID: "w"), .init(position: .mc, roleID: "b2b"),
-            .init(position: .mc, roleID: "dlp"), .init(position: .mr, roleID: "w"),
-            .init(position: .st, roleID: "af"), .init(position: .st, roleID: "tf"),
+            .init(position: .gk, roleID: "goalkeeper"),
+            .init(position: .dl, roleID: "fullBack"), .init(position: .dc, roleID: "centreBack"),
+            .init(position: .dc, roleID: "centreBack"), .init(position: .dr, roleID: "fullBack"),
+            .init(position: .ml, roleID: "winger"), .init(position: .mc, roleID: "boxToBoxMidfielder"),
+            .init(position: .mc, roleID: "deepLyingPlaymaker"), .init(position: .mr, roleID: "winger"),
+            .init(position: .st, roleID: "centreForward"), .init(position: .st, roleID: "targetForward"),
         ]),
     ]
 }
@@ -120,5 +155,32 @@ public struct TacticStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(tactic).write(to: url, options: .atomic)
+    }
+}
+
+// ── 두 국면에서의 적합도 ────────────────────────────────────────────────────
+
+/// 한 자리에서 한 선수가 두 국면에 각각 얼마나 맞는지.
+///
+/// FM26은 두 역할을 따로 별점으로 매긴다. 우리도 따로 낸다 — 하나로 합치지 않는 이유는,
+/// 수비 역할이 속성 두셋으로만 정의돼 있어서 평균을 내면 그 거친 점수가 공격 쪽 판단까지
+/// 흔들기 때문이다. **순위는 공격 시 점수로 매기고, 수비 시 점수는 함께 보여 준다.**
+public struct SlotFit: Sendable {
+    public let slot: Tactic.Slot
+    public let inPossession: RoleRating
+    public let outOfPossession: RoleRating
+
+    /// 수비 시 적합도가 공격 시보다 확연히 떨어지는가 — 공을 잃었을 때 구멍이 되는 자리다.
+    public var defensivelyExposed: Bool {
+        outOfPossession.score + 10 < inPossession.score
+    }
+}
+
+public extension Player {
+    /// 이 전술의 한 자리에 이 선수를 뒀을 때, 두 국면에서의 적합도.
+    func fit(in slot: Tactic.Slot) -> SlotFit {
+        SlotFit(slot: slot,
+                inPossession: rating(for: slot.role(in: .inPossession)),
+                outOfPossession: rating(for: slot.role(in: .outOfPossession)))
     }
 }

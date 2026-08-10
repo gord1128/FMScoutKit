@@ -108,7 +108,19 @@ public extension Role {
     /// 역할 전체 — 공격 시 40개 + 수비 시 28개. `Roles+FM26.swift`가 생성한다.
     static let all: [Role] = inPossessionRoles + outOfPossessionRoles
 
-    static func byID(_ id: String) -> Role? { all.first { $0.id == id } }
+    static func byID(_ id: String) -> Role? {
+        all.first { $0.id == id } ?? legacyIDs[id].flatMap { alias in all.first { $0.id == alias } }
+    }
+
+    /// FM26 카탈로그로 갈아타기 전에 저장된 전술들이 쓰던 id. 없으면 그 자리의 기본 역할로
+    /// 떨어지는데, 그러면 사용자가 골라 둔 것(볼 플레잉 센터백 같은)이 조용히 사라진다.
+    private static let legacyIDs: [String: String] = [
+        "gk": "goalkeeper", "cd": "centreBack", "bpd": "ballPlayingCentreBack",
+        "fb": "fullBack", "wb": "wingBack", "dm": "defensiveMidfielder",
+        "dlp": "deepLyingPlaymaker", "b2b": "boxToBoxMidfielder",
+        "ap": "advancedPlaymaker", "w": "winger", "if": "insideForward",
+        "af": "centreForward", "tf": "targetForward", "poa": "poacher",
+    ]
 
     /// 이 포지션에서 고를 수 있는 역할들. 국면을 주면 그쪽만.
     static func roles(for p: Position, phase: Phase? = nil) -> [Role] {

@@ -384,3 +384,65 @@ struct TransferPlanTests {
             .incoming.contains { $0.player.id == 6000 })
     }
 }
+
+/// FM26은 듀티를 없애고 역할을 공격 시·수비 시 두 벌로 나눴다. 전술이 그 둘을 들 수 있어야
+/// 하고, **수비 쪽을 안 적은 전술도 그대로 답을 내야 한다** — 대부분 공격 형태만 적기 때문이다.
+@Suite("두 국면 전술")
+struct TwoPhaseTacticTests {
+
+    @Test("수비 쪽을 비워 두면 같은 자리의 기본 수비 역할로 본다")
+    func defaultsWhenOnlyAttackIsWritten() {
+        let slot = Tactic.Slot(position: .aml, roleID: "winger")
+        #expect(slot.role(in: .inPossession).id == "winger")
+        #expect(slot.position(in: .outOfPossession) == .aml)
+        #expect(slot.role(in: .outOfPossession).phase == .outOfPossession)
+    }
+
+    @Test("수비 시 자리가 다르면 그 자리로 본다")
+    func theShapeCanChangeWhenTheBallIsLost() {
+        // 공격 때 앞선에 서던 윙어가 공을 잃으면 측면 미드로 내려온다.
+        let slot = Tactic.Slot(position: .aml, roleID: "winger",
+                               oopPosition: .ml, oopRoleID: "trackingWideMidfielder-oop")
+        #expect(slot.position(in: .inPossession) == .aml)
+        #expect(slot.position(in: .outOfPossession) == .ml)
+        #expect(slot.role(in: .outOfPossession).koreanName == "추적형 측면 미드필더")
+    }
+
+    @Test("국면에 안 맞는 역할을 적어 두면 무시한다")
+    func aRoleFromTheWrongPhaseIsNotUsed() {
+        // 수비 칸에 공격 역할 id를 넣어도 그대로 쓰이면 안 된다.
+        let slot = Tactic.Slot(position: .st, roleID: "poacher", oopRoleID: "poacher")
+        #expect(slot.role(in: .outOfPossession).phase == .outOfPossession)
+    }
+
+    @Test("두 국면의 자리를 모두 센다")
+    func bothShapesCount() {
+        let t = Tactic(name: "시험", slots: [
+            .init(position: .aml, roleID: "winger", oopPosition: .ml),
+            .init(position: .st, roleID: "poacher"),
+        ])
+        #expect(t.positions(in: .inPossession) == [.aml, .st])
+        #expect(t.positions(in: .outOfPossession) == [.ml, .st])
+        #expect(Set(t.allPositions) == Set([.aml, .ml, .st]))
+    }
+
+    @Test("옛 전술의 역할 id가 살아남는다")
+    func oldTacticsKeepTheRoleTheUserPicked() {
+        // FM26 카탈로그 이전에 저장된 전술은 "bpd" 같은 id를 들고 있다.
+        #expect(Role.byID("bpd")?.id == "ballPlayingCentreBack")
+        #expect(Tactic.Slot(position: .dc, roleID: "bpd").role.koreanName == "볼 플레잉 센터백")
+    }
+
+    @Test("두 국면 적합도를 따로 낸다")
+    func fitIsReportedPerPhase() {
+        let p = makePlayer(rawAttributeValue: 60,
+                           positionRatings: {
+                               var r = [Int](repeating: 1, count: 15)
+                               r[Position.aml.rawValue] = 20
+                               return r
+                           }())
+        let fit = p.fit(in: Tactic.Slot(position: .aml, roleID: "winger"))
+        #expect(fit.inPossession.role.phase == .inPossession)
+        #expect(fit.outOfPossession.role.phase == .outOfPossession)
+    }
+}
