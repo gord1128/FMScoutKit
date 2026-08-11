@@ -90,7 +90,8 @@ public extension Snapshot {
                     limit: Int = 5,
                     allowBiggerClubs: Bool = false,
                     minimumImprovement: Double = 0,
-                    maxWorldReputation: Int? = nil) -> [TransferPlan.Target] {
+                    maxWorldReputation: Int? = nil,
+                    includeFuture: Bool = false) -> [TransferPlan.Target] {
         let role = Role.primary(for: position)
         let reputation = squad.first?.clubReputation ?? 0
         let ourBest = squad
@@ -126,10 +127,18 @@ public extension Snapshot {
                     && (maxWorldReputation.map { p.worldReputation <= $0 } ?? true)
             }
             .map { p -> (Player, Double) in (p, p.rating(for: role).score) }
-            .filter { $0.1 >= ourBest + minimumImprovement }
+            .filter { pair in
+                if pair.1 >= ourBest + minimumImprovement { return true }
+                // 지금 못 미쳐도 자라서 넘어설 나이면 일단 남긴다. 진짜 판정은 3년 뒤
+                // 점수를 실제로 내 보고 아래에서 한다 — 6.8만 명에게 성장 곡선을 돌릴 수는 없어서,
+                // 여기서는 넉넉한 창으로 후보만 줄인다.
+                guard includeFuture, let a = self.age(of: pair.0), a <= 23 else { return false }
+                return pair.1 >= ourBest - 8
+            }
             .sorted { $0.1 > $1.1 }
-            .prefix(limit)
-            .map { pair in
+            // 미래까지 보면 낮은 점수가 뒤에 깔리므로 더 넓게 떠서 판정 뒤에 자른다.
+            .prefix(includeFuture ? limit * 6 : limit)
+            .compactMap { pair -> TransferPlan.Target? in
                 let (p, score) = pair
                 let age = self.age(of: p)
                 var projected: Double?
@@ -149,8 +158,16 @@ public extension Snapshot {
                 let left = careers.expectedRemainingYears(at: age ?? 24, group: PositionGroup(position))
                 let nowGood = score >= ourBest
                 let laterGood = scoreIn(3) >= ourBest && left >= 3
-                let fitness: TransferPlan.Fitness =
-                    nowGood && laterGood ? .both : (nowGood ? .now : .later)
+                // 예전에는 지금 못 미치면 무조건 `.later`를 달았다. 오늘도 아니고 3년 뒤에도
+                // 아닌 선수까지 "장기 자산"이 되던 셈인데, 그때는 필터가 오늘 점수로 막고 있어
+                // 드러나지 않았다. 미래를 열었으니 여기서 갈라야 한다.
+                let fitness: TransferPlan.Fitness
+                switch (nowGood, laterGood) {
+                case (true, true): fitness = .both
+                case (true, false): fitness = .now
+                case (false, true): fitness = .later
+                case (false, false): return nil
+                }
                 var useful: Int? = nil
                 for y in 0...6 where scoreIn(y) >= ourBest { useful = y }
                 useful = useful.map { min($0, Int(left.rounded())) }
@@ -164,5 +181,7 @@ public extension Snapshot {
                     fitness: fitness, usefulYears: useful,
                     solvesSuccession: !((starterAge ?? 0) >= 30 && (age ?? 0) >= 29))
             }
+            .prefix(limit)
+            .map { $0 }
     }
 }

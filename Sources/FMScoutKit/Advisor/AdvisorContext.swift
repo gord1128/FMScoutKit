@@ -49,8 +49,13 @@ public enum AdvisorContext {
             // 점수만으로 줄을 세우면 맨 위는 언제나 아는 이름이다 — 이 세이브에서도
             // 메시·모드리치가 그 자리에 있었다. 스카우팅은 그 반대를 원한다.
             let shown = Set(found.map(\.player.id))
+            // 여기서만 미래를 연다. 위의 '후보'는 "지금 우리보다 나은 사람" 하나로 읽혀야
+            // 하고, 오늘 못 미치는 선수를 섞으면 그 뜻이 흐려진다. 반대로 이쪽은 애초에
+            // "아직 아무도 모르는 사람"을 찾는 자리라 몇 해 뒤가 같이 와야 말이 된다 —
+            // 주전이 이미 좋은 자리에서는 그러지 않으면 어리고 싼 선수가 원천적으로 걸러진다.
             let unknown = snapshot
-                .candidates(for: position, limit: 8, maxWorldReputation: cutoff)
+                .candidates(for: position, limit: 8,
+                            maxWorldReputation: cutoff, includeFuture: true)
                 .filter { !shown.contains($0.player.id) }
                 .prefix(4)
             if !unknown.isEmpty {
@@ -74,8 +79,10 @@ public enum AdvisorContext {
         var bits = ["\(t.player.displayName) \(t.age.map { "\($0)세" } ?? "")",
                     t.player.club ?? "무소속",
                     t.player.nationality ?? ""]
+        // 부호를 직접 찍는다. 미래를 보는 후보는 오늘 우리 최고보다 아래일 수 있어서,
+        // "+"를 박아 두면 `+-3.2`가 된다.
         bits.append("적합도 \(String(format: "%.1f", t.score))"
-            + "(현재 최고보다 +\(String(format: "%.1f", t.improvement)))")
+            + "(현재 최고보다 \(String(format: "%+.1f", t.improvement)))")
         bits.append(t.fitness.koreanName)
         bits.append(t.usefulYears.map { "쓸 수 있는 기간 \($0)년" } ?? "쓸 수 있는 기간 6년 이상")
         if let g = t.projected.map({ $0 - t.score }), g > 0 {
