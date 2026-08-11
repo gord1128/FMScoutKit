@@ -17,6 +17,13 @@ public struct PlayerQuery: Sendable, Equatable {
     public var onlyWithGrowth = false
     /// 등록 가능한 선수만 — 뽑아 놓고 등록을 못 하면 추천이 아니다.
     public var onlyRegistrable = false
+    /// 이름이 알려지지 않은 선수만.
+    ///
+    /// 적합도로 줄을 세우면 맨 위는 언제나 아는 이름이다. 스카우팅은 그 반대를 원한다.
+    /// 경계는 세계 명성 상위 10%(``Snapshot/knownReputationCutoff``)이고, **명성은 절대적이라
+    /// 우리 구단 수준에 따라 움직이지 않는다** — 하위 리그 세이브에서는 후보가 애초에 전부 그
+    /// 선 아래라 이 조건이 아무도 걸러 내지 않는데, 그건 고장이 아니라 사실 그대로다.
+    public var onlyLesserKnown = false
     /// 우리 구단 선수는 뺀다.
     public var excludeOwnClub = true
 
@@ -25,6 +32,7 @@ public struct PlayerQuery: Sendable, Equatable {
     public var isEmpty: Bool {
         text.isEmpty && positions.isEmpty && maxAge == nil && minAge == nil
             && maxValue == nil && leagues.isEmpty && !onlyWithGrowth && !onlyRegistrable
+            && !onlyLesserKnown
     }
 
     /// 사용자에게 보여 줄 조건 토큰. 디자인의 "해석된 조건" 행에 그대로 쓴다.
@@ -40,6 +48,7 @@ public struct PlayerQuery: Sendable, Equatable {
         if !leagues.isEmpty { out.append(leagues.sorted().joined(separator: ", ")) }
         if onlyWithGrowth { out.append("성장 여지 있음") }
         if onlyRegistrable { out.append("등록 가능") }
+        if onlyLesserKnown { out.append("덜 알려진") }
         return out
     }
 }
@@ -71,6 +80,8 @@ public extension Snapshot {
             return SquadRegistration(squad: squad, rules: rules, on: today)
         }()
         let curve = DevelopmentCurve(players: players)
+        // 조건이 켜졌을 때만 센다 — 4만 명을 정렬하는 값이라 매 검색마다 낼 일이 아니다.
+        let lesserKnownCutoff = query.onlyLesserKnown ? knownReputationCutoff : .max
         var benches = [String: Benchmark]()
         func bench(_ r: Role) -> Benchmark {
             if let b = benches[r.id] { return b }
@@ -89,7 +100,11 @@ public extension Snapshot {
             if !query.positions.isEmpty
                 && !query.positions.contains(where: { p.familiarity($0).isPlayable }) { continue }
             if !query.leagues.isEmpty && !(p.league.map(query.leagues.contains) ?? false) { continue }
-            if let v = query.maxValue, p.guideValue > v { continue }
+            // 가격을 **모르는** 선수는 값싼 선수가 아니다. 예전에는 `guideValue > v`로만 걸러서
+            // 값이 0인 선수가 전부 통과했다 — 1군의 4분의 1이 그렇다(가치가 비어 있거나
+            // 센티널이라 파싱에서 0으로 눕힌 선수들). "이 값 이하"는 값을 아는 선수에게만 할 수
+            // 있는 말이다.
+            if let v = query.maxValue, !(p.guideValue > 0 && p.guideValue <= v) { continue }
             let age = self.age(of: p)
             if let lo = query.minAge, (age ?? 0) < lo { continue }
             if let hi = query.maxAge, (age ?? 99) > hi { continue }
@@ -108,6 +123,7 @@ public extension Snapshot {
                 if then > score { projected = then }
             }
             if query.onlyWithGrowth && projected == nil { continue }
+            if query.onlyLesserKnown && p.worldReputation > lesserKnownCutoff { continue }
 
             let verdict = date.flatMap { today in registration?.verdict(signing: p, on: today) }
             if query.onlyRegistrable, let verdict, !verdict.fits { continue }
