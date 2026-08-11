@@ -47,7 +47,7 @@ struct SnapshotStoreTests {
 
     /// 스냅샷은 실제 시각이 아니라 **인게임 날짜**로 묶인다. 같은 날 두 번 읽어도
     /// 같은 스쿼드이므로 하나만 남아야 하고, 그래야 보관함이 무한정 커지지 않는다.
-    @Test("같은 인게임 날짜는 한 번만 보관한다")
+    @Test("같은 인게임 날짜는 한 벌만 두고, 새로 읽은 것으로 갈아끼운다")
     func dedupByInGameDate() throws {
         let store = tempStore()
         defer { try? FileManager.default.removeItem(at: store.directory) }
@@ -58,8 +58,10 @@ struct SnapshotStoreTests {
         guard case .archived = try store.archive(dumpAt: file) else {
             Issue.record("첫 보관은 새로 써야 한다"); return
         }
-        guard case .alreadyHave = try store.archive(dumpAt: file) else {
-            Issue.record("같은 날짜를 두 번 쓰면 안 된다"); return
+        // 같은 날을 다시 읽으면 갈아끼운다. 하루는 한 순간이 아니라, 낮에 영입하고 저녁에
+        // 읽으면 다른 스쿼드다. 첫 읽기를 지키면 새로 읽어도 화면이 그대로다.
+        guard case .replaced = try store.archive(dumpAt: file) else {
+            Issue.record("같은 날짜를 다시 읽으면 갈아끼워야 한다"); return
         }
         #expect(store.all().count == 1)
 
@@ -187,7 +189,7 @@ struct SnapshotUpgradeTests {
         #expect(try store.load(store.all()[0]).me.hasFinances == false)
 
         try dumpJSON(withFinances: true).write(to: file)
-        guard case .archived = try store.archive(dumpAt: file) else {
+        guard case .replaced = try store.archive(dumpAt: file) else {
             Issue.record("더 많이 담긴 덤프가 보관되지 않았다"); return
         }
         #expect(store.all().count == 1)

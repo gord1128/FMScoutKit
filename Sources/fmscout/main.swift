@@ -31,8 +31,10 @@ do {
     switch try store.archive(dumpAt: url) {
     case .archived(let r):
         archiveLine = "스냅샷 보관 \(r.date) · \(r.byteCount / 1024 / 1024)MB · 총 \(store.all().count)개"
+    case .replaced(let r):
+        archiveLine = "스냅샷 \(r.date) 갱신 · \(r.byteCount / 1024 / 1024)MB · 총 \(store.all().count)개"
     case .alreadyHave(let r):
-        archiveLine = "스냅샷 \(r.date) 이미 보관됨 · 총 \(store.all().count)개"
+        archiveLine = "스냅샷 \(r.date) 유지 — 새 덤프에 재정이 없어 덮지 않음 · 총 \(store.all().count)개"
     case .undatable:
         archiveLine = "인게임 날짜가 없는 덤프 — 스냅샷으로 보관하지 않음"
     }

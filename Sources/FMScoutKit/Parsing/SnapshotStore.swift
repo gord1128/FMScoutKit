@@ -40,14 +40,16 @@ public struct SnapshotStore: Sendable {
     public enum ArchiveResult: Sendable {
         /// Written for the first time.
         case archived(Ref)
-        /// The same in-game day is already stored, so nothing was written.
+        /// The same in-game day was already held; the newer read took its place.
+        case replaced(Ref)
+        /// The stored snapshot stood because the new dump carries less than it does.
         case alreadyHave(Ref)
         /// The dump carries no in-game date (FMProbe before 1.9), so there is nothing to key on.
         case undatable
 
         public var ref: Ref? {
             switch self {
-            case .archived(let r), .alreadyHave(let r): r
+            case .archived(let r), .replaced(let r), .alreadyHave(let r): r
             case .undatable: nil
             }
         }
@@ -55,8 +57,15 @@ public struct SnapshotStore: Sendable {
 
     // ── writing ─────────────────────────────────────────────────────────────
 
-    /// Copy a dump into the store, keyed by its in-game date. Safe to call on every launch:
-    /// re-archiving the same day is a no-op.
+    /// Copy a dump into the store, keyed by its in-game date.
+    ///
+    /// One snapshot per in-game day, and **the newest read of that day wins.** A day is not one
+    /// moment — sign someone at noon and the squad you read in the evening is a different squad.
+    /// Keeping the first read of the day meant a fresh read changed nothing on screen: the store
+    /// declined it and then handed back the stale copy it already had.
+    ///
+    /// The one thing that still refuses to be overwritten is a dump that carries *less* than what
+    /// is stored (see `carriesLess`). Losing a good snapshot to a degraded read is not a refresh.
     @discardableResult
     public func archive(dumpAt url: URL = DumpLoader.defaultURL) throws -> ArchiveResult {
         let raw = try Data(contentsOf: url)
@@ -64,7 +73,8 @@ public struct SnapshotStore: Sendable {
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = fileURL(for: date)
-        if let existing = ref(at: target), !upgrades(target, with: raw) {
+        let existing = ref(at: target)
+        if let existing, carriesLess(raw, than: target) {
             return .alreadyHave(existing)
         }
 
@@ -79,7 +89,7 @@ public struct SnapshotStore: Sendable {
         guard let written = ref(at: target) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        return .archived(written)
+        return existing == nil ? .archived(written) : .replaced(written)
     }
 
     // ── reading ─────────────────────────────────────────────────────────────
@@ -142,12 +152,18 @@ public struct SnapshotStore: Sendable {
     /// that has learnt to read something new: re-dumping 12 July after the budgets became readable
     /// should leave the archive better than it was, not silently keep the older, thinner copy.
     /// Upgrades only ever add — a dump missing what the archive has is never written over it.
-    private func upgrades(_ target: URL, with raw: Data) -> Bool {
+    /// Whether a new dump holds less than the one already stored for that day.
+    ///
+    /// Only the club's money is checked, because that is the part a read actually loses: an older
+    /// FMProbe, or one that could not reach the finance block, still produces a complete-looking
+    /// squad with the money missing. A newer read is normally better and takes the slot; this is
+    /// the one case where "newer" is not "better".
+    private func carriesLess(_ raw: Data, than target: URL) -> Bool {
         guard let stored = try? Data(contentsOf: target),
               let old = try? (stored as NSData).decompressed(using: .zlib) as Data
         else { return false }
-        return SnapshotStore.hasFinances(inDumpData: raw)
-            && !SnapshotStore.hasFinances(inDumpData: old)
+        return SnapshotStore.hasFinances(inDumpData: old)
+            && !SnapshotStore.hasFinances(inDumpData: raw)
     }
 
     /// Whether a dump's `my` block carries the club's money. Peeks the head rather than decoding.
