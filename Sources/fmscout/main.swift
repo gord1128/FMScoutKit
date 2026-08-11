@@ -11,7 +11,7 @@ var positional = [String]()
 var i = 0
 while i < argv.count {
     if argv[i] == "--as" || argv[i] == "--find" || argv[i] == "--store"
-        || argv[i] == "--ask" { i += 2; continue }
+        || argv[i] == "--ask" || argv[i] == "--context" { i += 2; continue }
     if argv[i] == "--snapshots" || argv[i] == "--diff" { i += 1; continue }
     if !argv[i].hasPrefix("-") { positional.append(argv[i]) }
     i += 1
@@ -172,6 +172,19 @@ if CommandLine.arguments.contains("--diff") {
 }
 
 // `--ask "질문"` — 조언자를 붙여 본다. 분류는 구조로 받고, 서술은 규칙 엔진이 만든
+// 모델을 부르지 않고 **조언자가 받을 재료만** 찍는다.
+//
+// 답이 부실할 때 모델을 탓하기 쉬운데, 대개는 재료가 부실한 것이다 — 실제로 "누구
+// 데려와야 돼?"에 아는 이름만 되풀이하던 것도 그 질문에 자리가 없어서 DB를 아예
+// 안 뒤졌기 때문이었다. 그건 이 출력으로만 보인다.
+if let i = CommandLine.arguments.firstIndex(of: "--context"),
+   i + 1 < CommandLine.arguments.count {
+    let question = CommandLine.arguments[i + 1]
+    let plan = TransferPlan(snapshot: snapshot)
+    print(AdvisorContext.brief(snapshot: snapshot, plan: plan, question: question))
+    exit(0)
+}
+
 // 사실만 근거로 시킨다. 조언자가 없으면 앱은 그냥 이 기능만 접는다.
 if let i = CommandLine.arguments.firstIndex(of: "--ask"),
    i + 1 < CommandLine.arguments.count {

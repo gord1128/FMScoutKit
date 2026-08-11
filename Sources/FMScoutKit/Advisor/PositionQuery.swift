@@ -56,6 +56,24 @@ public enum PositionQuery {
 }
 
 public extension Snapshot {
+    /// 이 세이브에서 "이름이 알려진 선수"의 경계.
+    ///
+    /// 절대값을 박아 두면 세이브마다 어긋난다 — 명성은 프리게임 에디터로 고칠 수 있는 DB 값이고
+    /// 시즌이 갈수록 움직인다. 그래서 이 세이브의 분포에서 뽑는다. **상위 10%를 이름값 있는
+    /// 선수로 보고, 그 아래를 "모를 만한 선수"로 친다.**
+    ///
+    /// 실측(2026-08-11, 68,132명): 중위 1,550 · 90% 3,800 · 99% 6,000이고
+    /// 음바페 9,750 · 홀란 9,300 · 케인 8,900 · 메시 8,750 · 모드리치 8,300이었다.
+    /// 상위 1%는 축구를 보는 사람이면 아는 이름이라, 그 선만으로는 목록이 거의 안 바뀐다.
+    var knownReputationCutoff: Int {
+        let reps = players
+            .filter { $0.squadNumber != nil && $0.teamKind?.isFirstTeam != false }
+            .map(\.worldReputation)
+            .sorted()
+        guard !reps.isEmpty else { return 0 }
+        return reps[min(reps.count - 1, Int(Double(reps.count) * 0.90))]
+    }
+
     /// 이 포지션에서 지금 데려올 만한 선수들.
     ///
     /// ``TransferPlan``의 영입 후보는 **약점으로 판정된 자리**만 다룬다. 이건 그 판정과
@@ -66,10 +84,13 @@ public extension Snapshot {
     ///   - allowBiggerClubs: 우리보다 명성이 높은 클럽까지 볼지. 기본은 끔 — 더 강한 클럽은
     ///     업그레이드를 팔지 않고 목록만 화려해진다.
     ///   - minimumImprovement: 우리 최고보다 이만큼은 나아야 후보다. 0이면 더 나은 전부.
+    ///   - maxWorldReputation: 세계 명성 상한. 넘겨 주면 **이름값이 그보다 큰 선수를 뺀다** —
+    ///     "내가 모르는 선수를 찾아 달라"는 요구는 점수만으로는 절대 답이 안 나오기 때문이다.
     func candidates(for position: Position,
                     limit: Int = 5,
                     allowBiggerClubs: Bool = false,
-                    minimumImprovement: Double = 0) -> [TransferPlan.Target] {
+                    minimumImprovement: Double = 0,
+                    maxWorldReputation: Int? = nil) -> [TransferPlan.Target] {
         let role = Role.primary(for: position)
         let reputation = squad.first?.clubReputation ?? 0
         let ourBest = squad
@@ -102,6 +123,7 @@ public extension Snapshot {
                     && p.teamKind?.isFirstTeam != false
                     && p.familiarity(position).isPlayable
                     && (allowBiggerClubs || p.clubReputation <= reputation)
+                    && (maxWorldReputation.map { p.worldReputation <= $0 } ?? true)
             }
             .map { p -> (Player, Double) in (p, p.rating(for: role).score) }
             .filter { $0.1 >= ourBest + minimumImprovement }

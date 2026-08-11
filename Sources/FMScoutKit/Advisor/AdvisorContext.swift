@@ -17,25 +17,53 @@ public enum AdvisorContext {
         var text = base(snapshot: snapshot, plan: plan, tactic: tactic, currency: currency)
         guard let question else { return text }
 
+        // 포지션을 말하지 않아도 DB를 뒤진다.
+        //
+        // 예전에는 질문에 포지션이 있을 때만 뒤졌다. 그래서 "누구 데려와야 돼?"처럼 자리를
+        // 안 대면 컨텍스트에 남는 선수가 **영입 후보 다섯과 우리 스쿼드뿐**이었고, 모델은
+        // 아는 이름만 되풀이했다. 자리를 안 물으면 우리가 약한 자리를 대신 뒤진다 —
+        // 그게 물어본 사람이 알고 싶었던 것이다.
         let asked = PositionQuery.positions(in: question)
-        guard !asked.isEmpty else { return text }
+        let positions = asked.isEmpty
+            ? SquadAnalysis(snapshot: snapshot, scope: plan.scope, tactic: tactic)
+                .concerns.prefix(2).map(\.position)
+            : Array(asked.prefix(4))
+        guard !positions.isEmpty else { return text }
+
+        let budget = Budget(snapshot: snapshot)
+        // 이름값 선은 세이브 분포에서 한 번만 뽑는다 — 6.8만 명을 자리마다 다시 정렬할 일이 아니다.
+        let cutoff = snapshot.knownReputationCutoff
 
         var blocks = [String]()
-        for position in asked.prefix(4) {
+        for position in positions {
             let found = snapshot.candidates(for: position, limit: 5)
             if found.isEmpty {
                 blocks.append("\(position.koreanName): 지금 우리 최고보다 나은 선수를 "
                     + "(우리 이하 명성 클럽 중에서) 찾지 못함")
-                continue
+            } else {
+                let rows = found.map { describe($0, budget: budget, currency: currency,
+                                               squad: snapshot.squad) }
+                blocks.append("\(position.koreanName) 후보:\n" + rows.joined(separator: "\n"))
             }
-            let budget = Budget(snapshot: snapshot)
-            let rows = found.map { t -> String in
-                describe(t, budget: budget, currency: currency, squad: snapshot.squad)
+
+            // 점수만으로 줄을 세우면 맨 위는 언제나 아는 이름이다 — 이 세이브에서도
+            // 메시·모드리치가 그 자리에 있었다. 스카우팅은 그 반대를 원한다.
+            let shown = Set(found.map(\.player.id))
+            let unknown = snapshot
+                .candidates(for: position, limit: 8, maxWorldReputation: cutoff)
+                .filter { !shown.contains($0.player.id) }
+                .prefix(4)
+            if !unknown.isEmpty {
+                let rows = unknown.map { describe($0, budget: budget, currency: currency,
+                                                 squad: snapshot.squad) }
+                blocks.append("\(position.koreanName) 덜 알려진 후보:\n"
+                    + rows.joined(separator: "\n"))
             }
-            blocks.append("\(position.koreanName) 후보:\n" + rows.joined(separator: "\n"))
         }
-        text += "\n\n[질문한 포지션을 데이터베이스 전체에서 찾은 결과]\n"
-            + blocks.joined(separator: "\n")
+        let heading = asked.isEmpty
+            ? "[자리를 물어보지 않아, 우리가 약한 자리를 데이터베이스 전체에서 찾은 결과]"
+            : "[질문한 포지션을 데이터베이스 전체에서 찾은 결과]"
+        text += "\n\n" + heading + "\n" + blocks.joined(separator: "\n")
         return text
     }
 
