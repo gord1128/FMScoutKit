@@ -36,14 +36,30 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
         public var oopPosition: Position?
         /// 수비 시 역할. `nil`이면 그 자리의 기본 수비 역할.
         public var oopRoleID: String?
+        /// 피치 위에서 사용자가 옮겨 둔 공격 시 자리. `nil`이면 기본 배치.
+        public var spot: Spot?
+        /// 옮겨 둔 수비 시 자리. **공격 좌표와 완전히 별개다** — 공격에서 끌어 옮겨도
+        /// 수비 형태는 그대로여야 한다.
+        public var oopSpot: Spot?
 
         public init(id: UUID = UUID(), position: Position, roleID: String,
-                    oopPosition: Position? = nil, oopRoleID: String? = nil) {
+                    oopPosition: Position? = nil, oopRoleID: String? = nil,
+                    spot: Spot? = nil, oopSpot: Spot? = nil) {
             self.id = id
             self.position = position
             self.roleID = roleID
             self.oopPosition = oopPosition
             self.oopRoleID = oopRoleID
+            self.spot = spot
+            self.oopSpot = oopSpot
+        }
+
+        public func spot(in phase: Role.Phase) -> Spot? {
+            phase == .inPossession ? spot : oopSpot
+        }
+
+        public mutating func setSpot(_ s: Spot?, in phase: Role.Phase) {
+            if phase == .inPossession { spot = s } else { oopSpot = s }
         }
 
         public func position(in phase: Role.Phase) -> Position {
@@ -58,6 +74,171 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
         }
 
         public var role: Role { role(in: .inPossession) }
+    }
+
+    // ── 피치 위 좌표 ────────────────────────────────────────────────────────
+
+    /// 피치 위 한 점. 퍼센트로 둔다 — 화면 크기가 바뀌어도 형태는 그대로여야 한다.
+    ///
+    /// `x` 0이 우리 골문, 100이 상대 골문이다(우리 팀은 오른쪽으로 공격한다).
+    /// `y` 0이 위 터치라인, 100이 아래.
+    public struct Spot: Codable, Sendable, Equatable, Hashable {
+        public var x: Double
+        public var y: Double
+
+        public init(x: Double, y: Double) {
+            self.x = x
+            self.y = y
+        }
+
+        /// 라벨이 피치 밖으로 나가지 않는 범위. 배지 아래에 이름과 점수가 붙어 있어서
+        /// 위아래는 좌우보다 여유가 더 필요하다.
+        public static let xRange = 4.0...96.0
+        public static let yRange = 7.0...93.0
+
+        public var clamped: Spot {
+            Spot(x: min(max(x, Spot.xRange.lowerBound), Spot.xRange.upperBound),
+                 y: min(max(y, Spot.yRange.lowerBound), Spot.yRange.upperBound))
+        }
+
+        /// 수비 시 기본 자리 — 같은 줄에서 골문 쪽으로 당긴다.
+        ///
+        /// 계수는 지어낸 것이 아니라 디자인 시드를 맞춰 본 값이다: 센터백 22→19, 수비형
+        /// 미드 38→29, 스트라이커 86→58. 골키퍼만 예외로 고정한다 — 스위퍼 키퍼는 공을
+        /// 가졌을 때 앞으로 나오지, 공을 잃었을 때 나오지 않는다.
+        func pulledBack(isKeeper: Bool) -> Spot {
+            Spot(x: isKeeper ? 6 : 6 + x * 0.6, y: y).clamped
+        }
+
+        /// 전술을 적지 않고 포지션만 있을 때 서는 자리.
+        static func standard(for p: Position) -> Spot {
+            switch p {
+            case .gk:  Spot(x: 7,  y: 50)
+            case .sw:  Spot(x: 16, y: 50)
+            case .dl:  Spot(x: 24, y: 16)
+            case .dc:  Spot(x: 22, y: 50)
+            case .dr:  Spot(x: 24, y: 84)
+            case .wbl: Spot(x: 44, y: 12)
+            case .wbr: Spot(x: 44, y: 88)
+            case .dm:  Spot(x: 38, y: 50)
+            case .ml:  Spot(x: 50, y: 14)
+            case .mc:  Spot(x: 50, y: 50)
+            case .mr:  Spot(x: 50, y: 86)
+            case .aml: Spot(x: 70, y: 16)
+            case .amc: Spot(x: 68, y: 50)
+            case .amr: Spot(x: 70, y: 84)
+            case .st:  Spot(x: 86, y: 50)
+            }
+        }
+    }
+
+    /// 열한 자리가 이 국면에서 실제로 서는 곳. ``slots`` 와 같은 순서다.
+    ///
+    /// 사용자가 끌어 옮긴 좌표가 있으면 그것을 쓰고, 없으면 ``autoLayout(in:)`` 으로 만든다.
+    ///
+    /// **한 국면의 자동 배치가 다른 국면의 좌표를 보면 안 된다.** 공격에서 토큰 하나를
+    /// 끌었을 뿐인데 아직 손대지 않은 수비 형태가 따라 움직이면, 사용자가 짜 둔 블록이
+    /// 소리 없이 무너진다. 그래서 두 국면 모두 자기 국면의 자리만 보고 만든다.
+    public func layout(in phase: Role.Phase) -> [Spot] {
+        let auto = autoLayout(in: phase)
+        return slots.indices.map { (slots[$0].spot(in: phase) ?? auto[$0]).clamped }
+    }
+
+    /// 아무도 옮기지 않았을 때 서는 곳. 포지션 표에서만 뽑는다.
+    private func autoLayout(in phase: Role.Phase) -> [Spot] {
+        var total = [Position: Int]()
+        for s in slots { total[s.position(in: phase), default: 0] += 1 }
+        var used = [Position: Int]()
+        return slots.map { slot in
+            let p = slot.position(in: phase)
+            var base = Spot.standard(for: p)
+            // 같은 포지션이 둘 이상이면 한 점에 포개진다. 세로로 펼쳐 준다.
+            let n = total[p] ?? 1
+            if n > 1 {
+                let i = used[p, default: 0]
+                used[p] = i + 1
+                base.y += 26 * (Double(i) - Double(n - 1) / 2)
+            }
+            if phase == .outOfPossession { base = base.pulledBack(isKeeper: p == .gk) }
+            return base.clamped
+        }
+    }
+
+    /// 이 국면의 형태 이름 — `4-2-3-1` 처럼.
+    ///
+    /// 좌표가 아니라 **자리의 줄**에서 센다. 좌표로 세면 사용자가 토큰 하나를 조금 옮길
+    /// 때마다 이름이 흔들린다. 두 가지만 축구대로 손본다.
+    ///
+    /// - 윙백은 공을 가지면 미드필드 줄에 선다. 그러라고 두는 자리다. 공을 잃으면 수비 줄로
+    ///   돌아온다 — 3-4-1-2가 공을 잃고 5-2-1-2가 되는 것이 바로 그것이다.
+    /// - 2선이 양 날개뿐이고 최전방에 사람이 있으면 그 셋은 한 줄이다. 흔히 스리톱이라
+    ///   부르는 형태이고, `4-3-2-1`로 적으면 아무도 못 알아본다.
+    public func shape(in phase: Role.Phase = .inPossession) -> String {
+        var defence = 0, midfield = 0, attackingMid = 0, attack = 0
+        var hasCentralAttackingMid = false
+        for slot in slots {
+            let p = slot.position(in: phase)
+            switch p {
+            case .gk:
+                continue
+            case .wbl, .wbr:
+                if phase == .inPossession { midfield += 1 } else { defence += 1 }
+            default:
+                switch p.line {
+                case .goalkeeper: continue
+                case .defence: defence += 1
+                case .midfield: midfield += 1
+                case .attackingMidfield:
+                    attackingMid += 1
+                    if p == .amc { hasCentralAttackingMid = true }
+                case .attack: attack += 1
+                }
+            }
+        }
+        if attackingMid > 0 && attack > 0 && !hasCentralAttackingMid {
+            attack += attackingMid
+            attackingMid = 0
+        }
+        return [defence, midfield, attackingMid, attack]
+            .filter { $0 > 0 }.map(String.init).joined(separator: "-")
+    }
+
+    /// 화면에 적는 형태 이름. 수비 쪽은 "블록"이라 부른다 — 그쪽은 공을 잡으러 나가는
+    /// 형태가 아니라 내려서서 지키는 형태다.
+    public func shapeName(in phase: Role.Phase) -> String {
+        switch phase {
+        case .inPossession: "공격 시 \(shape(in: .inPossession))"
+        case .outOfPossession: "수비 시 \(shape(in: .outOfPossession)) 블록"
+        }
+    }
+
+    /// 사용자가 옮긴 좌표를 지운다.
+    ///
+    /// 프리셋에서 시작한 전술이면 프리셋의 자리로 돌아가고, 아니면 포지션 기본 배치로
+    /// 돌아간다. 옮긴 것만 지우지 **역할은 건드리지 않는다** — 형태를 되돌리려다
+    /// 골라 둔 역할까지 잃으면 되돌리기가 아니라 지우기다.
+    public mutating func resetLayout() {
+        let seed = Tactic.preset(name)?.slots
+        for i in slots.indices {
+            slots[i].spot = seed?.indices.contains(i) == true ? seed?[i].spot : nil
+            slots[i].oopSpot = seed?.indices.contains(i) == true ? seed?[i].oopSpot : nil
+        }
+    }
+
+    /// 좌표를 옮긴 자리가 하나라도 있는가 — "형태 초기화"를 보여 줄지 정할 때 쓴다.
+    public func hasMovedSlots(in phase: Role.Phase? = nil) -> Bool {
+        let seed = Tactic.preset(name)?.slots
+        return slots.indices.contains { i in
+            let want: (Spot?, Spot?) = seed?.indices.contains(i) == true
+                ? (seed![i].spot, seed![i].oopSpot) : (nil, nil)
+            let inPos = slots[i].spot != want.0
+            let outPos = slots[i].oopSpot != want.1
+            switch phase {
+            case .inPossession: return inPos
+            case .outOfPossession: return outPos
+            case nil: return inPos || outPos
+            }
+        }
     }
 
     /// 이 전술이 이 자리에 시키는 역할. 같은 자리가 둘이면 첫 번째.
@@ -89,41 +270,79 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
 
     public static func preset(_ name: String) -> Tactic? { presets.first { $0.name == name } }
 
-    public static let presets: [Tactic] = [
+    /// 프리셋의 수비 형태는 공격 형태를 골문 쪽으로 당겨서 만든다.
+    ///
+    /// 자동 배치에 맡기지 않고 여기서 좌표로 굳혀 두는 이유는, 자동 배치가 포지션 표에서
+    /// 뽑기 때문이다. 프리셋은 좌표를 직접 들고 있으므로(두 중앙 미드를 벌려 놓는 등)
+    /// 그 형태가 수비 쪽에도 그대로 이어져야 같은 사람이 자기 줄에서 내려오는 그림이 된다.
+    private static func withDefensiveShape(_ tactic: Tactic) -> Tactic {
+        var t = tactic
+        let attack = t.layout(in: .inPossession)
+        for i in t.slots.indices {
+            t.slots[i].oopSpot = attack[i].pulledBack(isKeeper: t.slots[i].position == .gk)
+        }
+        return t
+    }
+
+    /// 프리셋은 좌표를 직접 적는다.
+    ///
+    /// 포지션만 놓고 자동 배치하면 4-2-3-1의 두 중앙 미드가 겹치고, 3-4-1-2의 공미가
+    /// 스트라이커 뒤 어딘가로 흩어진다. 형태는 이 앱이 아니라 축구가 정해 둔 것이라
+    /// 지어내는 대신 적어 둔다. 사용자가 끌어 옮기면 그 좌표가 이것을 덮는다.
+    public static let presets: [Tactic] = seeds.map(withDefensiveShape)
+
+    private static let seeds: [Tactic] = [
         Tactic(name: "4-2-3-1", slots: [
-            .init(position: .gk, roleID: "goalkeeper"),
-            .init(position: .dl, roleID: "fullBack"), .init(position: .dc, roleID: "centreBack"),
-            .init(position: .dc, roleID: "ballPlayingCentreBack"), .init(position: .dr, roleID: "fullBack"),
-            .init(position: .dm, roleID: "defensiveMidfielder"), .init(position: .mc, roleID: "deepLyingPlaymaker"),
-            .init(position: .aml, roleID: "insideForward"), .init(position: .amc, roleID: "advancedPlaymaker"),
-            .init(position: .amr, roleID: "insideForward"),
-            .init(position: .st, roleID: "centreForward"),
+            .init(position: .gk, roleID: "goalkeeper", spot: .init(x: 7, y: 50)),
+            .init(position: .dl, roleID: "fullBack", spot: .init(x: 24, y: 16)),
+            .init(position: .dc, roleID: "centreBack", spot: .init(x: 22, y: 38)),
+            .init(position: .dc, roleID: "ballPlayingCentreBack", spot: .init(x: 22, y: 62)),
+            .init(position: .dr, roleID: "fullBack", spot: .init(x: 24, y: 84)),
+            .init(position: .dm, roleID: "defensiveMidfielder", spot: .init(x: 38, y: 38)),
+            .init(position: .mc, roleID: "deepLyingPlaymaker", spot: .init(x: 42, y: 62)),
+            .init(position: .aml, roleID: "insideForward", spot: .init(x: 70, y: 16)),
+            .init(position: .amc, roleID: "advancedPlaymaker", spot: .init(x: 68, y: 50)),
+            .init(position: .amr, roleID: "insideForward", spot: .init(x: 70, y: 84)),
+            .init(position: .st, roleID: "centreForward", spot: .init(x: 86, y: 50)),
         ]),
         Tactic(name: "4-3-3", slots: [
-            .init(position: .gk, roleID: "goalkeeper"),
-            .init(position: .dl, roleID: "fullBack"), .init(position: .dc, roleID: "centreBack"),
-            .init(position: .dc, roleID: "centreBack"), .init(position: .dr, roleID: "fullBack"),
-            .init(position: .dm, roleID: "defensiveMidfielder"), .init(position: .mc, roleID: "boxToBoxMidfielder"),
-            .init(position: .mc, roleID: "advancedPlaymaker"),
-            .init(position: .aml, roleID: "winger"), .init(position: .amr, roleID: "winger"),
-            .init(position: .st, roleID: "centreForward"),
+            .init(position: .gk, roleID: "goalkeeper", spot: .init(x: 7, y: 50)),
+            .init(position: .dl, roleID: "fullBack", spot: .init(x: 24, y: 16)),
+            .init(position: .dc, roleID: "centreBack", spot: .init(x: 22, y: 38)),
+            .init(position: .dc, roleID: "centreBack", spot: .init(x: 22, y: 62)),
+            .init(position: .dr, roleID: "fullBack", spot: .init(x: 24, y: 84)),
+            .init(position: .dm, roleID: "defensiveMidfielder", spot: .init(x: 38, y: 50)),
+            .init(position: .mc, roleID: "boxToBoxMidfielder", spot: .init(x: 50, y: 32)),
+            .init(position: .mc, roleID: "advancedPlaymaker", spot: .init(x: 50, y: 68)),
+            .init(position: .aml, roleID: "winger", spot: .init(x: 72, y: 14)),
+            .init(position: .amr, roleID: "winger", spot: .init(x: 72, y: 86)),
+            .init(position: .st, roleID: "centreForward", spot: .init(x: 86, y: 50)),
         ]),
         Tactic(name: "3-5-2", slots: [
-            .init(position: .gk, roleID: "goalkeeper"),
-            .init(position: .dc, roleID: "centreBack"), .init(position: .dc, roleID: "ballPlayingCentreBack"),
-            .init(position: .dc, roleID: "centreBack"),
-            .init(position: .wbl, roleID: "wingBack"), .init(position: .wbr, roleID: "wingBack"),
-            .init(position: .dm, roleID: "defensiveMidfielder"), .init(position: .mc, roleID: "boxToBoxMidfielder"),
-            .init(position: .amc, roleID: "advancedPlaymaker"),
-            .init(position: .st, roleID: "centreForward"), .init(position: .st, roleID: "targetForward"),
+            .init(position: .gk, roleID: "goalkeeper", spot: .init(x: 7, y: 50)),
+            .init(position: .dc, roleID: "centreBack", spot: .init(x: 22, y: 30)),
+            .init(position: .dc, roleID: "ballPlayingCentreBack", spot: .init(x: 20, y: 50)),
+            .init(position: .dc, roleID: "centreBack", spot: .init(x: 22, y: 70)),
+            .init(position: .wbl, roleID: "wingBack", spot: .init(x: 44, y: 12)),
+            .init(position: .wbr, roleID: "wingBack", spot: .init(x: 44, y: 88)),
+            .init(position: .dm, roleID: "defensiveMidfielder", spot: .init(x: 36, y: 46)),
+            .init(position: .mc, roleID: "boxToBoxMidfielder", spot: .init(x: 48, y: 58)),
+            .init(position: .amc, roleID: "advancedPlaymaker", spot: .init(x: 62, y: 50)),
+            .init(position: .st, roleID: "centreForward", spot: .init(x: 84, y: 36)),
+            .init(position: .st, roleID: "targetForward", spot: .init(x: 84, y: 64)),
         ]),
         Tactic(name: "4-4-2", slots: [
-            .init(position: .gk, roleID: "goalkeeper"),
-            .init(position: .dl, roleID: "fullBack"), .init(position: .dc, roleID: "centreBack"),
-            .init(position: .dc, roleID: "centreBack"), .init(position: .dr, roleID: "fullBack"),
-            .init(position: .ml, roleID: "winger"), .init(position: .mc, roleID: "boxToBoxMidfielder"),
-            .init(position: .mc, roleID: "deepLyingPlaymaker"), .init(position: .mr, roleID: "winger"),
-            .init(position: .st, roleID: "centreForward"), .init(position: .st, roleID: "targetForward"),
+            .init(position: .gk, roleID: "goalkeeper", spot: .init(x: 7, y: 50)),
+            .init(position: .dl, roleID: "fullBack", spot: .init(x: 24, y: 16)),
+            .init(position: .dc, roleID: "centreBack", spot: .init(x: 22, y: 38)),
+            .init(position: .dc, roleID: "centreBack", spot: .init(x: 22, y: 62)),
+            .init(position: .dr, roleID: "fullBack", spot: .init(x: 24, y: 84)),
+            .init(position: .ml, roleID: "winger", spot: .init(x: 52, y: 14)),
+            .init(position: .mc, roleID: "boxToBoxMidfielder", spot: .init(x: 46, y: 38)),
+            .init(position: .mc, roleID: "deepLyingPlaymaker", spot: .init(x: 46, y: 62)),
+            .init(position: .mr, roleID: "winger", spot: .init(x: 52, y: 86)),
+            .init(position: .st, roleID: "centreForward", spot: .init(x: 84, y: 38)),
+            .init(position: .st, roleID: "targetForward", spot: .init(x: 84, y: 62)),
         ]),
     ]
 }
@@ -173,6 +392,19 @@ public struct SlotFit: Sendable {
     /// 수비 시 적합도가 공격 시보다 확연히 떨어지는가 — 공을 잃었을 때 구멍이 되는 자리다.
     public var defensivelyExposed: Bool {
         outOfPossession.score + 10 < inPossession.score
+    }
+
+    public func rating(in phase: Role.Phase) -> RoleRating {
+        phase == .inPossession ? inPossession : outOfPossession
+    }
+
+    /// 피치에 적는 점수.
+    ///
+    /// 원점수가 아니라 **자리 숙련도까지 반영한 점수**다. 여기서 묻는 것은 "이 역할에
+    /// 얼마나 맞는 선수인가"가 아니라 "이 자리에 세우면 어떻게 되는가"이고, 뒤쪽 질문은
+    /// 익숙하지 않은 자리에서 잃는 몫을 포함한다.
+    public func score(in phase: Role.Phase) -> Double {
+        rating(in: phase).effectiveScore
     }
 }
 
