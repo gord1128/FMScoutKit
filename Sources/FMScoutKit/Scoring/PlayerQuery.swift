@@ -17,6 +17,11 @@ public struct PlayerQuery: Sendable, Equatable {
     public var onlyWithGrowth = false
     /// 등록 가능한 선수만 — 뽑아 놓고 등록을 못 하면 추천이 아니다.
     public var onlyRegistrable = false
+    /// 계약이 이 개월 수 이하로 남은 선수만.
+    ///
+    /// 돈이 없는 구단에 상단 영입이 열리는 거의 유일한 길이다. **만료일을 모르는 선수는
+    /// 빠진다** — 가격과 같다. 모르는 것을 "얼마 안 남았다"로 셈하면 안 된다.
+    public var maxContractMonths: Int?
     /// 이름이 알려지지 않은 선수만.
     ///
     /// 적합도로 줄을 세우면 맨 위는 언제나 아는 이름이다. 스카우팅은 그 반대를 원한다.
@@ -32,7 +37,7 @@ public struct PlayerQuery: Sendable, Equatable {
     public var isEmpty: Bool {
         text.isEmpty && positions.isEmpty && maxAge == nil && minAge == nil
             && maxValue == nil && leagues.isEmpty && !onlyWithGrowth && !onlyRegistrable
-            && !onlyLesserKnown
+            && !onlyLesserKnown && maxContractMonths == nil
     }
 
     /// 사용자에게 보여 줄 조건 토큰. 디자인의 "해석된 조건" 행에 그대로 쓴다.
@@ -49,6 +54,7 @@ public struct PlayerQuery: Sendable, Equatable {
         if onlyWithGrowth { out.append("성장 여지 있음") }
         if onlyRegistrable { out.append("등록 가능") }
         if onlyLesserKnown { out.append("덜 알려진") }
+        if let m = maxContractMonths { out.append("계약 \(m)개월 이하") }
         return out
     }
 }
@@ -124,6 +130,10 @@ public extension Snapshot {
             }
             if query.onlyWithGrowth && projected == nil { continue }
             if query.onlyLesserKnown && p.worldReputation > lesserKnownCutoff { continue }
+            if let months = query.maxContractMonths {
+                guard let today = date, let expiry = p.contractExpiry,
+                      monthsBetween(today, expiry) <= months else { continue }
+            }
 
             let verdict = date.flatMap { today in registration?.verdict(signing: p, on: today) }
             if query.onlyRegistrable, let verdict, !verdict.fits { continue }
