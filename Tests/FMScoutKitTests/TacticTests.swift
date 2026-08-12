@@ -98,6 +98,78 @@ struct TacticLayoutTests {
         }
     }
 
+    /// 자리를 끌어 옮기면 포지션도 따라 바뀐다. 그러려면 **자와 자리가 어긋나면 안 된다** —
+    /// 프리셋의 중앙 미드가 수비형 미드 칸에 서 있으면, 그 토큰을 1px만 건드려도 포지션이
+    /// 뒤집힌다. 옮긴 적 없는데 형태 이름이 바뀌는 것만큼 이상한 일이 없다.
+    @Test("프리셋의 자리와 좌표가 같은 것을 가리킨다")
+    func presetSpotsAgreeWithTheirPositions() {
+        for preset in Tactic.presets {
+            for phase in Role.Phase.allCases {
+                let spots = preset.layout(in: phase)
+                for (i, slot) in preset.slots.enumerated() where slot.position != .gk {
+                    #expect(spots[i].position(in: phase) == slot.position(in: phase),
+                            "\(preset.name) \(phase) \(i)번")
+                }
+            }
+        }
+    }
+
+    /// 표에서 뽑은 자리도 마찬가지다. 자와 표가 어긋나면 자동 배치가 스스로를 부정한다.
+    @Test("포지션 표와 좌표 읽기가 서로의 역함수다")
+    func theRulerInvertsTheTable() {
+        for p in Position.allCases where p != .gk && p != .sw {
+            let single = Tactic(name: "하나", slots: [.init(position: p, roleID: "x")])
+            #expect(single.layout(in: .inPossession)[0].position(in: .inPossession) == p,
+                    "공격 \(p.code)")
+            #expect(single.layout(in: .outOfPossession)[0].position(in: .outOfPossession) == p,
+                    "수비 \(p.code)")
+        }
+    }
+
+    @Test("끌어 옮기면 자리 이름과 역할이 따라간다")
+    func draggingChangesThePosition() {
+        var t = Tactic.preset("4-3-3")!
+        let winger = t.slots.firstIndex { $0.position == .aml }!
+        #expect(t.slots[winger].roleID == "winger")
+
+        // 왼쪽 윙어를 가운데 아래로 끌어 내린다 → 중앙 미드.
+        t.place(winger, at: Tactic.Spot(x: 50, y: 50), in: .inPossession)
+        #expect(t.slots[winger].position == .mc)
+        t.settleRole(winger, in: .inPossession)
+        #expect(t.slots[winger].role.positions.contains(.mc))
+
+        // 형태 이름도 따라간다.
+        #expect(t.shape(in: .inPossession) == "4-4-2")
+
+        // 골키퍼는 어디로 끌어도 골키퍼다.
+        let keeper = t.slots.firstIndex { $0.position == .gk }!
+        t.place(keeper, at: Tactic.Spot(x: 90, y: 50), in: .inPossession)
+        #expect(t.slots[keeper].position == .gk)
+    }
+
+    /// 밴드를 지날 때마다 역할을 갈아 끼우면 피치를 가로지르는 동안 골라 둔 역할이 몇 번이고
+    /// 덮인다. 자리에 맞는 역할이면 그대로 두어야 한다.
+    @Test("자리에 맞는 역할은 옮겨도 그대로다")
+    func settlingKeepsAValidRole() {
+        var t = Tactic.preset("4-2-3-1")!
+        let stopper = t.slots.firstIndex { $0.roleID == "ballPlayingCentreBack" }!
+        t.place(stopper, at: Tactic.Spot(x: 24, y: 55), in: .inPossession)
+        t.settleRole(stopper, in: .inPossession)
+        #expect(t.slots[stopper].position == .dc)
+        #expect(t.slots[stopper].roleID == "ballPlayingCentreBack")
+    }
+
+    @Test("수비 국면에서 끌면 수비 시 자리만 바뀐다")
+    func draggingInDefenceOnlyTouchesTheDefensiveShape() {
+        var t = Tactic.preset("4-3-3")!
+        let winger = t.slots.firstIndex { $0.position == .aml }!
+        t.place(winger, at: Tactic.Spot(x: 36, y: 14), in: .outOfPossession)
+        #expect(t.slots[winger].position == .aml)          // 공격은 그대로
+        #expect(t.slots[winger].oopPosition == .ml)        // 수비만 내려왔다
+        #expect(t.shape(in: .inPossession) == "4-3-3")
+        #expect(t.shape(in: .outOfPossession) == "4-4-2")
+    }
+
     /// 좌표를 붙이기 전에 저장한 전술이 표 배치로 그려지면 형태가 프리셋과 달라진다.
     @Test("좌표 없던 저장본은 이름이 같은 프리셋의 형태를 물려받는다")
     func oldSavesAdoptThePresetShape() {
@@ -115,17 +187,30 @@ struct TacticLayoutTests {
         #expect(check.slots[0].spot == Tactic.Spot(x: 50, y: 50))
     }
 
-    @Test("형태 초기화는 프리셋 자리로 돌아가고 역할은 건드리지 않는다")
+    /// 좌표만 되돌릴 수는 없다. 끌어 옮기면 자리 이름도 따라 바뀌므로, 좌표만 제자리로
+    /// 보내면 중앙 미드로 만들어 둔 윙어가 윙어 자리에 서 있는 중앙 미드가 된다.
+    @Test("형태 초기화는 자리와 좌표를 함께 되돌린다")
     func resetRestoresTheSeed() {
         var t = tactic
-        t.slots[10].roleID = "targetForward"
-        t.slots[10].setSpot(Tactic.Spot(x: 50, y: 50), in: .inPossession)
+        let winger = t.slots.firstIndex { $0.position == .aml }!
+        t.place(winger, at: Tactic.Spot(x: 50, y: 50), in: .inPossession)
+        t.settleRole(winger, in: .inPossession)
+        #expect(t.slots[winger].position == .mc)
         #expect(t.hasMovedSlots())
 
         t.resetLayout()
         #expect(!t.hasMovedSlots())
         #expect(t.layout(in: .inPossession) == tactic.layout(in: .inPossession))
-        #expect(t.slots[10].roleID == "targetForward")
+        #expect(t.slots[winger].position == .aml)
+        // 프리셋이 그 자리에 시키던 역할로 돌아간다. 밋밋한 기본 역할이 아니다.
+        #expect(t.slots[winger].roleID == tactic.slots[winger].roleID)
+
+        // 새 자리에 맞는 역할은 되돌리기가 건드리지 않는다.
+        var kept = tactic
+        let stopper = kept.slots.firstIndex { $0.roleID == "ballPlayingCentreBack" }!
+        kept.place(stopper, at: Tactic.Spot(x: 24, y: 55), in: .inPossession)
+        kept.resetLayout()
+        #expect(kept.slots[stopper].roleID == "ballPlayingCentreBack")
     }
 
     /// 형태 이름은 좌표가 아니라 자리의 줄에서 센다. 축구가 부르는 이름을 따른다.
@@ -191,6 +276,61 @@ struct StartingXITests {
         let xi = StartingXI(tactic: t, squad: squad)
         #expect(Set(xi.fills.compactMap { $0.player?.id }).count == 2)
         #expect(xi.fills[0].player?.id == 1)      // 잘 맞는 사람이 먼저 앉는다
+    }
+
+    /// 앱의 배정은 "공격 시 적합도가 가장 높은 사람"이고, 그건 답이 아니라 한 가지 기준이다.
+    /// 감독이 아는 것 — 폼, 로테이션, 다음 상대 — 은 이 앱에 없으니 마지막 말은 사용자가 한다.
+    @Test("직접 세운 선수가 앱의 선택을 이긴다")
+    func pinnedPlayersWin() {
+        var t = Tactic(name: "둘", slots: [
+            .init(position: .dc, roleID: "centreBack"),
+            .init(position: .dc, roleID: "centreBack"),
+        ])
+        let squad = [player(1, .dc, attr: 90), player(2, .dc, attr: 40)]
+        t.assign(2, to: 0)
+        let xi = StartingXI(tactic: t, squad: squad)
+        #expect(xi.fills[0].player?.id == 2)      // 못해도 감독이 세웠으면 선다
+        #expect(xi.fills[1].player?.id == 1)
+    }
+
+    /// 설 수 있는 자리인지 따지지 않는다. 센터백을 최전방에 세우겠다는 것도 감독의 판단이고,
+    /// 얼마나 손해인지는 점수가 말해 준다.
+    @Test("낯선 자리에도 세울 수 있고, 점수가 그 대가를 말한다")
+    func pinningIgnoresFamiliarity() {
+        var t = Tactic(name: "하나", slots: [.init(position: .st, roleID: "centreForward")])
+        let defender = player(1, .dc, attr: 80)
+        t.assign(1, to: 0)
+        let xi = StartingXI(tactic: t, squad: [defender])
+        #expect(xi.fills[0].player?.id == 1)
+        let pinned = try! #require(xi.fills[0].score(in: .inPossession))
+        // 같은 선수를 자기 자리에 세운 것보다 낮아야 한다.
+        var home = Tactic(name: "하나", slots: [.init(position: .dc, roleID: "centreBack")])
+        home.assign(1, to: 0)
+        let there = try! #require(StartingXI(tactic: home, squad: [defender])
+            .fills[0].score(in: .inPossession))
+        #expect(pinned < there)
+    }
+
+    @Test("한 사람을 다른 자리로 데려오면 원래 자리는 비고 앱이 다시 채운다")
+    func assigningStealsFromTheOtherSlot() {
+        var t = Tactic(name: "둘", slots: [
+            .init(position: .dc, roleID: "centreBack"),
+            .init(position: .dc, roleID: "centreBack"),
+        ])
+        t.assign(7, to: 0)
+        t.assign(7, to: 1)
+        #expect(t.slots[0].playerID == nil)
+        #expect(t.slots[1].playerID == 7)
+    }
+
+    /// 팔린 선수를 가리키고 있는 전술이 자리를 비워 두면, 스쿼드가 바뀔 때마다 사용자가
+    /// 직접 지워 줘야 한다.
+    @Test("없는 선수를 가리키면 앱이 대신 채운다")
+    func aSoldPlayerFallsBackToAuto() {
+        var t = Tactic(name: "하나", slots: [.init(position: .dc, roleID: "centreBack")])
+        t.assign(999, to: 0)
+        let xi = StartingXI(tactic: t, squad: [player(1, .dc)])
+        #expect(xi.fills[0].player?.id == 1)
     }
 
     /// 0을 그리면 진짜 평가로 읽히고 라인 평균을 끌어내린다. 빈 자리는 빈 자리로 둔다.

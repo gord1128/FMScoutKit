@@ -55,12 +55,25 @@ public struct StartingXI: Sendable {
     public init(tactic: Tactic, squad: [Player]) {
         self.tactic = tactic
 
-        // 가능한 짝을 전부 만든다. **설 수 있는 자리만** 본다 — 볼 사람이 없다는 사실
-        // 자체가 형태의 정보라, 아무나 억지로 세워서 그 사실을 지우지 않는다.
-        var pairs: [(slot: Int, player: Int, score: Double, fit: SlotFit)] = []
+        var taken = [Int: (player: Int, fit: SlotFit)]()
+        var used = Set<Int>()
+
+        // 사용자가 직접 세운 사람이 먼저다. **설 수 있는 자리인지 따지지 않는다** —
+        // 센터백을 최전방에 세우겠다는 것도 감독의 판단이고, 얼마나 손해인지는 점수가
+        // 말해 준다. 이미 팔린 선수를 가리키고 있으면 없던 일로 보고 앱이 채운다.
         for (si, slot) in tactic.slots.enumerated() {
+            guard let wanted = slot.playerID,
+                  let pi = squad.firstIndex(where: { $0.id == wanted }) else { continue }
+            taken[si] = (pi, squad[pi].fit(in: slot))
+            used.insert(pi)
+        }
+
+        // 나머지는 앱이 채운다. 여기서는 **설 수 있는 자리만** 본다 — 볼 사람이 없다는
+        // 사실 자체가 형태의 정보라, 아무나 억지로 세워서 그 사실을 지우지 않는다.
+        var pairs: [(slot: Int, player: Int, score: Double, fit: SlotFit)] = []
+        for (si, slot) in tactic.slots.enumerated() where taken[si] == nil {
             for (pi, player) in squad.enumerated()
-            where player.familiarity(slot.position).isPlayable {
+            where !used.contains(pi) && player.familiarity(slot.position).isPlayable {
                 let fit = player.fit(in: slot)
                 pairs.append((si, pi, fit.score(in: .inPossession), fit))
             }
@@ -68,8 +81,6 @@ public struct StartingXI: Sendable {
         // 점수가 같으면 스쿼드 순서로 — 읽을 때마다 배치가 바뀌지 않게 한다.
         pairs.sort { $0.score == $1.score ? $0.player < $1.player : $0.score > $1.score }
 
-        var taken = [Int: (player: Int, fit: SlotFit)]()
-        var used = Set<Int>()
         for pair in pairs where taken[pair.slot] == nil && !used.contains(pair.player) {
             taken[pair.slot] = (pair.player, pair.fit)
             used.insert(pair.player)
@@ -157,7 +168,12 @@ public struct StartingXI: Sendable {
         public var id: UInt32 { player.id }
     }
 
-    /// 이 자리를 볼 수 있는 우리 선수들, 잘 맞는 사람부터.
+    /// 이 자리에 세울 만한 우리 선수들, 잘 맞는 사람부터.
+    ///
+    /// **설 수 있는 자리인지로 거르지 않는다.** 사용자가 여기서 하는 일은 "이 자리에 누구를
+    /// 세울까"이고, 그 답이 낯선 자리의 선수일 수도 있다. 거르면 그 선택 자체가 사라진다.
+    /// 대신 점수가 자리 숙련도를 이미 반영하고 있어서 낯선 사람은 알아서 아래로 내려가고,
+    /// 옆에 숙련도가 적혀 있어 왜 낮은지도 보인다.
     ///
     /// 이미 다른 자리에 앉은 사람도 뺀 채로 두지 않는다 — 그 사람을 여기로 옮기는 것이
     /// 사용자가 실제로 고민하는 선택지이고, 어디서 빼 오는 것인지를 같이 적어 준다.
@@ -169,11 +185,11 @@ public struct StartingXI: Sendable {
             if let p = other.player { heldBy[p.id] = other.slot.position(in: phase) }
         }
         return squad
-            .filter { $0.familiarity(position).isPlayable }
             .map { p -> Candidate in
-                let rating = p.rating(for: fill.slot.role(in: phase))
-                return Candidate(player: p, score: rating.effectiveScore,
-                                 familiarity: p.familiarity(position), holds: heldBy[p.id])
+                // 토큰에 찍히는 점수와 같은 셈이어야 한다. 목록에서 70.2로 읽고 세웠는데
+                // 피치에서 65가 되면 둘 중 하나는 거짓말이다.
+                Candidate(player: p, score: p.fit(in: fill.slot).score(in: phase),
+                          familiarity: p.familiarity(position), holds: heldBy[p.id])
             }
             .sorted { $0.score > $1.score }
             .prefix(limit)

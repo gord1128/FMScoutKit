@@ -41,10 +41,16 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
         /// 옮겨 둔 수비 시 자리. **공격 좌표와 완전히 별개다** — 공격에서 끌어 옮겨도
         /// 수비 형태는 그대로여야 한다.
         public var oopSpot: Spot?
+        /// 사용자가 이 자리에 직접 세운 선수. `nil`이면 앱이 골라 앉힌다.
+        ///
+        /// 앱의 배정은 "공격 시 적합도가 가장 높은 사람"이다. 그건 답이 아니라 한 가지
+        /// 기준이고, 감독이 아는 것 — 폼, 로테이션, 다음 상대 — 은 이 앱에 없다.
+        /// 그래서 마지막 말은 사용자가 한다.
+        public var playerID: UInt32?
 
         public init(id: UUID = UUID(), position: Position, roleID: String,
                     oopPosition: Position? = nil, oopRoleID: String? = nil,
-                    spot: Spot? = nil, oopSpot: Spot? = nil) {
+                    spot: Spot? = nil, oopSpot: Spot? = nil, playerID: UInt32? = nil) {
             self.id = id
             self.position = position
             self.roleID = roleID
@@ -52,6 +58,7 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
             self.oopRoleID = oopRoleID
             self.spot = spot
             self.oopSpot = oopSpot
+            self.playerID = playerID
         }
 
         public func spot(in phase: Role.Phase) -> Spot? {
@@ -108,6 +115,34 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
         /// 가졌을 때 앞으로 나오지, 공을 잃었을 때 나오지 않는다.
         func pulledBack(isKeeper: Bool) -> Spot {
             Spot(x: isKeeper ? 6 : 6 + x * 0.6, y: y).clamped
+        }
+
+        /// 여기 선 사람은 어떤 자리를 맡는가.
+        ///
+        /// ``standard(for:)`` 의 역함수다. 표에 적힌 자리를 그대로 되돌려 준다 —
+        /// 센터백을 제자리에 놓으면 다시 센터백이 나오고, 왼쪽으로 끌면 왼쪽 수비가 된다.
+        ///
+        /// **수비 국면은 눈금을 되돌려 읽는다.** 수비 자리는 골문 쪽으로 0.6배 당겨져
+        /// 있어서, 같은 자로 재면 수비형 미드가 센터백 칸에 들어온다. 당긴 것을 먼저
+        /// 풀고 나서 잰다.
+        ///
+        /// **골키퍼는 여기서 나오지 않는다.** 열한 명 중 골키퍼는 하나이고, 그건 끌어서
+        /// 정할 일이 아니다. 골키퍼 자리는 아예 이 함수를 지나지 않는다.
+        public func position(in phase: Role.Phase) -> Position {
+            // 되돌리기는 나누기라 46이 45.999…로 돌아온다. 그 한 톨 때문에 경계에 선
+            // 자리가 중앙 미드와 수비형 미드 사이를 오간다. 재기 전에 자릿수를 끊는다.
+            let raw = phase == .outOfPossession ? (x - 6) / 0.6 : x
+            let depth = (raw * 1000).rounded() / 1000
+            func side(_ left: Position, _ centre: Position, _ right: Position) -> Position {
+                y < 28 ? left : (y > 72 ? right : centre)
+            }
+            switch depth {
+            case ..<33:  return side(.dl, .dc, .dr)
+            case ..<46:  return side(.wbl, .dm, .wbr)
+            case ..<62:  return side(.ml, .mc, .mr)
+            case ..<78:  return side(.aml, .amc, .amr)
+            default:     return .st
+            }
         }
 
         /// 전술을 적지 않고 포지션만 있을 때 서는 자리.
@@ -241,17 +276,101 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
-    /// 사용자가 옮긴 좌표를 지운다.
+    /// 사용자가 옮긴 자리를 되돌린다.
     ///
-    /// 프리셋에서 시작한 전술이면 프리셋의 자리로 돌아가고, 아니면 포지션 기본 배치로
-    /// 돌아간다. 옮긴 것만 지우지 **역할은 건드리지 않는다** — 형태를 되돌리려다
-    /// 골라 둔 역할까지 잃으면 되돌리기가 아니라 지우기다.
+    /// 프리셋에서 시작한 전술이면 프리셋의 형태로, 아니면 포지션 기본 배치로 돌아간다.
+    ///
+    /// **좌표만 되돌릴 수는 없다.** 끌어 옮기면 자리 이름도 따라 바뀌므로, 좌표만 제자리로
+    /// 보내면 왼쪽 미드로 만들어 둔 윙어가 윙어 자리에 서 있는 중앙 미드가 된다. 둘은
+    /// 같은 사실의 두 얼굴이라 함께 돌아가야 한다.
+    ///
+    /// 역할은 새 자리에 맞을 때만 남는다. 볼 플레잉 센터백은 옆으로 한 칸 옮겼다가
+    /// 돌아와도 그대로고, 중앙 미드로 만들어 두었던 윙어의 역할은 더 이상 뜻이 없으므로
+    /// **프리셋이 그 자리에 시키던 역할로** 돌아간다. 그 자리의 밋밋한 기본 역할이 아니라
+    /// 프리셋의 역할인 이유는, 되돌리기가 "원래대로"여야지 "아무거나"이면 안 되기 때문이다.
     public mutating func resetLayout() {
         let seed = Tactic.preset(name)?.slots
         for i in slots.indices {
-            slots[i].spot = seed?.indices.contains(i) == true ? seed?[i].spot : nil
-            slots[i].oopSpot = seed?.indices.contains(i) == true ? seed?[i].oopSpot : nil
+            let from = seed?.indices.contains(i) == true ? seed?[i] : nil
+            slots[i].spot = from?.spot
+            slots[i].oopSpot = from?.oopSpot
+            if let from {
+                slots[i].position = from.position
+                slots[i].oopPosition = from.oopPosition
+                if Role.byID(slots[i].roleID)?.positions.contains(from.position) != true {
+                    slots[i].roleID = from.roleID
+                }
+                if let id = slots[i].oopRoleID,
+                   Role.byID(id)?.positions.contains(from.position(in: .outOfPossession)) != true {
+                    slots[i].oopRoleID = from.oopRoleID
+                }
+            }
+            settleRole(i, in: .inPossession)
+            settleRole(i, in: .outOfPossession)
         }
+    }
+
+    // ── 옮기기 · 세우기 ─────────────────────────────────────────────────────
+
+    /// 한 자리를 피치 위 다른 점으로 옮긴다. **자리 이름도 따라 바뀐다.**
+    ///
+    /// 좌표만 바뀌고 포지션이 그대로면 피치는 전술을 그린 그림에 지나지 않는다.
+    /// 왼쪽 윙어를 중앙으로 끌어다 놓았는데 앱이 계속 그를 왼쪽 윙어로 재고 있으면,
+    /// 보이는 것과 계산되는 것이 갈라진다.
+    ///
+    /// 골키퍼는 옮겨도 골키퍼다. 열한 명 중 하나뿐이고 끌어서 정할 일이 아니다.
+    public mutating func place(_ index: Int, at spot: Spot, in phase: Role.Phase) {
+        guard slots.indices.contains(index) else { return }
+        let landed = spot.clamped
+        slots[index].setSpot(landed, in: phase)
+        guard slots[index].position != .gk else { return }
+
+        let became = landed.position(in: phase)
+        switch phase {
+        case .inPossession:
+            slots[index].position = became
+        case .outOfPossession:
+            // 공격 자리와 같아졌으면 굳이 적어 두지 않는다. 안 적은 것이 "공격과 같다"다.
+            slots[index].oopPosition = became == slots[index].position ? nil : became
+        }
+    }
+
+    /// 옮기고 나서 역할이 그 자리에 맞는지 본다.
+    ///
+    /// 끄는 도중이 아니라 **손을 뗀 뒤에** 부른다. 밴드를 지날 때마다 역할을 갈아 끼우면
+    /// 피치를 가로지르는 동안 사용자가 골라 둔 역할이 몇 번이고 덮여 사라진다.
+    ///
+    /// 맞으면 그대로 둔다 — 볼 플레잉 센터백을 옆으로 한 칸 옮겼다고 평범한 센터백으로
+    /// 되돌릴 이유가 없다.
+    public mutating func settleRole(_ index: Int, in phase: Role.Phase) {
+        guard slots.indices.contains(index) else { return }
+        let at = slots[index].position(in: phase)
+        switch phase {
+        case .inPossession:
+            if Role.byID(slots[index].roleID)?.positions.contains(at) != true {
+                slots[index].roleID = Role.primary(for: at, phase: .inPossession).id
+            }
+        case .outOfPossession:
+            if let id = slots[index].oopRoleID,
+               Role.byID(id)?.positions.contains(at) != true {
+                // 그 자리의 기본 수비 역할로 돌아간다.
+                slots[index].oopRoleID = nil
+            }
+        }
+    }
+
+    /// 이 자리에 이 선수를 세운다. `nil`이면 앱에게 다시 맡긴다.
+    ///
+    /// **한 사람은 한 자리만 맡는다.** 다른 자리에 세워 둔 사람을 여기로 데려오면
+    /// 그쪽은 비고, 앱이 다시 채운다.
+    public mutating func assign(_ playerID: UInt32?, to index: Int) {
+        guard slots.indices.contains(index) else { return }
+        if let playerID {
+            for i in slots.indices where i != index && slots[i].playerID == playerID {
+                slots[i].playerID = nil
+            }
+        }
+        slots[index].playerID = playerID
     }
 
     /// 좌표를 붙이기 전에 저장된 전술을 위한 이사.
@@ -358,7 +477,7 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
             .init(position: .dc, roleID: "ballPlayingCentreBack", spot: .init(x: 22, y: 62)),
             .init(position: .dr, roleID: "fullBack", spot: .init(x: 24, y: 84)),
             .init(position: .dm, roleID: "defensiveMidfielder", spot: .init(x: 38, y: 38)),
-            .init(position: .mc, roleID: "deepLyingPlaymaker", spot: .init(x: 42, y: 62)),
+            .init(position: .mc, roleID: "deepLyingPlaymaker", spot: .init(x: 50, y: 62)),
             .init(position: .aml, roleID: "insideForward", spot: .init(x: 70, y: 16)),
             .init(position: .amc, roleID: "advancedPlaymaker", spot: .init(x: 68, y: 50)),
             .init(position: .amr, roleID: "insideForward", spot: .init(x: 70, y: 84)),
@@ -385,8 +504,8 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
             .init(position: .wbl, roleID: "wingBack", spot: .init(x: 44, y: 12)),
             .init(position: .wbr, roleID: "wingBack", spot: .init(x: 44, y: 88)),
             .init(position: .dm, roleID: "defensiveMidfielder", spot: .init(x: 36, y: 46)),
-            .init(position: .mc, roleID: "boxToBoxMidfielder", spot: .init(x: 48, y: 58)),
-            .init(position: .amc, roleID: "advancedPlaymaker", spot: .init(x: 62, y: 50)),
+            .init(position: .mc, roleID: "boxToBoxMidfielder", spot: .init(x: 52, y: 58)),
+            .init(position: .amc, roleID: "advancedPlaymaker", spot: .init(x: 67, y: 50)),
             .init(position: .st, roleID: "centreForward", spot: .init(x: 84, y: 36)),
             .init(position: .st, roleID: "targetForward", spot: .init(x: 84, y: 64)),
         ]),
@@ -397,8 +516,8 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
             .init(position: .dc, roleID: "centreBack", spot: .init(x: 22, y: 62)),
             .init(position: .dr, roleID: "fullBack", spot: .init(x: 24, y: 84)),
             .init(position: .ml, roleID: "winger", spot: .init(x: 52, y: 14)),
-            .init(position: .mc, roleID: "boxToBoxMidfielder", spot: .init(x: 46, y: 38)),
-            .init(position: .mc, roleID: "deepLyingPlaymaker", spot: .init(x: 46, y: 62)),
+            .init(position: .mc, roleID: "boxToBoxMidfielder", spot: .init(x: 50, y: 38)),
+            .init(position: .mc, roleID: "deepLyingPlaymaker", spot: .init(x: 50, y: 62)),
             .init(position: .mr, roleID: "winger", spot: .init(x: 52, y: 86)),
             .init(position: .st, roleID: "centreForward", spot: .init(x: 84, y: 38)),
             .init(position: .st, roleID: "targetForward", spot: .init(x: 84, y: 62)),
@@ -449,14 +568,25 @@ public struct SlotFit: Sendable {
     public let slot: Tactic.Slot
     public let inPossession: RoleRating
     public let outOfPossession: RoleRating
+    /// 이 선수가 **그 자리**에 얼마나 익숙한가. 국면마다 자리가 다를 수 있어서 둘이다.
+    ///
+    /// ``RoleRating/familiarity`` 로 갈음할 수 없다. 그쪽은 그 역할이 나올 수 있는 자리
+    /// 전부에서 가장 높은 값이라, 오른쪽 윙어를 왼쪽에 세워도 만점으로 읽는다.
+    /// 여기서 묻는 것은 역할이 아니라 **이 자리**다.
+    public let inPossessionFamiliarity: Familiarity
+    public let outOfPossessionFamiliarity: Familiarity
 
     /// 수비 시 적합도가 공격 시보다 확연히 떨어지는가 — 공을 잃었을 때 구멍이 되는 자리다.
     public var defensivelyExposed: Bool {
-        outOfPossession.score + 10 < inPossession.score
+        score(in: .outOfPossession) + 10 < score(in: .inPossession)
     }
 
     public func rating(in phase: Role.Phase) -> RoleRating {
         phase == .inPossession ? inPossession : outOfPossession
+    }
+
+    public func familiarity(in phase: Role.Phase) -> Familiarity {
+        phase == .inPossession ? inPossessionFamiliarity : outOfPossessionFamiliarity
     }
 
     /// 피치에 적는 점수.
@@ -465,7 +595,7 @@ public struct SlotFit: Sendable {
     /// 얼마나 맞는 선수인가"가 아니라 "이 자리에 세우면 어떻게 되는가"이고, 뒤쪽 질문은
     /// 익숙하지 않은 자리에서 잃는 몫을 포함한다.
     public func score(in phase: Role.Phase) -> Double {
-        rating(in: phase).effectiveScore
+        rating(in: phase).score * familiarity(in: phase).efficiency
     }
 }
 
@@ -474,6 +604,8 @@ public extension Player {
     func fit(in slot: Tactic.Slot) -> SlotFit {
         SlotFit(slot: slot,
                 inPossession: rating(for: slot.role(in: .inPossession)),
-                outOfPossession: rating(for: slot.role(in: .outOfPossession)))
+                outOfPossession: rating(for: slot.role(in: .outOfPossession)),
+                inPossessionFamiliarity: familiarity(slot.position(in: .inPossession)),
+                outOfPossessionFamiliarity: familiarity(slot.position(in: .outOfPossession)))
     }
 }
