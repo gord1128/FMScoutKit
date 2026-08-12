@@ -110,15 +110,37 @@ public struct BenchmarkScope: Sendable {
     }
 }
 
+/// 한 비교 범위가 가리키는 선수들. **역할마다 다시 고르지 않는다.**
+///
+/// 누구와 견줄지는 역할과 상관이 없다 — 범위가 정하고, 거기서 각 구단의 1군을 추린다.
+/// 그런데 기준선을 역할마다 따로 만들다 보니 그 추리는 일이 역할 수만큼 되풀이됐다.
+/// 6만 8천 명을 걸러 구단별로 묶고 주급순으로 줄 세우는 일이라, 역할 스무 개면 스무 번이다.
+/// 한 번만 하고 돌려 쓴다.
+public struct BenchmarkPool: Sendable {
+    public let label: String
+    let firstTeams: [Player]
+
+    public init(scope: BenchmarkScope, players: [Player]) {
+        self.label = scope.label
+        self.firstTeams = Benchmark.firstTeams(players.filter(scope.includes))
+    }
+}
+
 public extension Benchmark {
     /// Build against an explicit scope rather than a bare league name.
     init(role: Role, scope: BenchmarkScope, players: [Player],
          minimumFamiliarity: Familiarity = .competent) {
-        self.init(role: role, league: scope.label,
-                  scores: Benchmark.firstTeams(players.filter(scope.includes))
-                      .map { $0.rating(for: role) }
-                      .filter { $0.familiarity >= minimumFamiliarity }
-                      .map(\.score)
-                      .sorted())
+        self.init(role: role, pool: BenchmarkPool(scope: scope, players: players),
+                  minimumFamiliarity: minimumFamiliarity)
+    }
+
+    /// 이미 추려 둔 풀로 짓는다. 같은 범위에서 역할을 여럿 재는 자리는 이쪽을 쓴다.
+    init(role: Role, pool: BenchmarkPool, minimumFamiliarity: Familiarity = .competent) {
+        var scores = [Double]()
+        scores.reserveCapacity(pool.firstTeams.count)
+        for p in pool.firstTeams where p.familiarity(for: role) >= minimumFamiliarity {
+            scores.append(p.score(for: role))
+        }
+        self.init(role: role, league: pool.label, scores: scores.sorted())
     }
 }

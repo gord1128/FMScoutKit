@@ -169,9 +169,8 @@ public extension TransferPlan {
         let reputation = snapshot.squad.first?.clubReputation ?? 0
         let scope = scope ?? .peers(of: me, reputation: reputation)
         let analysis = SquadAnalysis(snapshot: snapshot, scope: scope, tactic: tactic)
-        let curve = DevelopmentCurve(players: snapshot.players)
-        let aging = AgeCurve(players: snapshot.players, today: snapshot.date)
-        let careers = CareerCurve(players: snapshot.players, today: snapshot.date)
+        let curves = snapshot.curves
+        let curve = curves.growth, aging = curves.aging, careers = curves.careers
         let today = snapshot.date
 
         let rules = RegistrationRules[me.league]
@@ -179,15 +178,10 @@ public extension TransferPlan {
             ? SquadRegistration(squad: snapshot.squad, rules: rules!, on: today!)
             : nil
 
-        // One benchmark per role, reused: building them per player is the slow path and the
-        // numbers must be identical across the whole board anyway.
-        var benches = [String: Benchmark]()
-        func bench(_ role: Role) -> Benchmark {
-            if let b = benches[role.id] { return b }
-            let b = Benchmark(role: role, scope: scope, players: snapshot.players)
-            benches[role.id] = b
-            return b
-        }
+        // One benchmark per role: building them per player is the slow path and the numbers
+        // must be identical across the whole board anyway. 스냅샷이 들고 있으므로 화면을
+        // 다시 열어도 다시 재지 않는다.
+        func bench(_ role: Role) -> Benchmark { snapshot.benchmark(role, in: scope) }
 
         func classify(_ p: Player) -> Entry? {
             // 최적 *포지션*이 아니라 최적 *역할*로 판단한다. 캄비아소처럼 여섯 자리를 보는

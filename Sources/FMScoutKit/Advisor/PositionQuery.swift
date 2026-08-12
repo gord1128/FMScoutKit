@@ -100,17 +100,14 @@ public extension Snapshot {
             .max() ?? 0
 
         let ownIDs = Set(players.filter { $0.club == me.club }.map(\.id))
-        let curve = DevelopmentCurve(players: players)
-        let aging = AgeCurve(players: players, today: date)
-        let careers = CareerCurve(players: players, today: date)
+        let shared = curves
+        let curve = shared.growth, aging = shared.aging, careers = shared.careers
         // 이 자리 주전이 몇 살인가 — 승계가 되는 영입인지 판단하는 데 쓴다.
         let starterAge = squad
             .filter { $0.familiarity(position).isPlayable }
             .max { $0.rating(for: role).score < $1.rating(for: role).score }
             .flatMap { self.age(of: $0) }
-        let bench = Benchmark(role: role,
-                              scope: .peers(of: me, reputation: reputation),
-                              players: players)
+        let bench = benchmark(role, in: .peers(of: me, reputation: reputation))
         // 등록 판정은 스쿼드 한 번만 세우면 되므로 밖에서 만든다.
         let registration: SquadRegistration? = {
             guard let today = date, let rules = RegistrationRules[me.league] else { return nil }

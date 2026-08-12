@@ -52,9 +52,8 @@ public struct Succession: Sendable {
     public init(snapshot: Snapshot, tactic: Tactic? = nil, horizon: Int = 3) {
         self.horizon = horizon
         let squad = snapshot.squad
-        let growth = DevelopmentCurve(players: snapshot.players)
-        let aging = AgeCurve(players: snapshot.players, today: snapshot.date)
-        let careers = CareerCurve(players: snapshot.players, today: snapshot.date)
+        let curves = snapshot.curves
+        let growth = curves.growth, aging = curves.aging, careers = curves.careers
 
         let positions = tactic?.positions ?? Position.allCases.filter { $0 != .sw }
 

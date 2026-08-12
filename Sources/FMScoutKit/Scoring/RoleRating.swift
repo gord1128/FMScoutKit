@@ -38,16 +38,29 @@ public extension Player {
     /// Uses the raw 1...100 values rather than the displayed 1...20 — FM keeps fifths of a
     /// point and throwing them away costs real resolution when ranking sixty thousand players.
     func rating(for role: Role) -> RoleRating {
-        var earned = 0.0, possible = 0.0
-        for a in role.scoredAttributes {
-            let w = role.weight(a)
+        RoleRating(role: role, score: score(for: role), familiarity: familiarity(for: role))
+    }
+
+    /// 0...100 점수만. 가중치와 만점은 역할이 만들어질 때 이미 계산돼 있다.
+    ///
+    /// 이 함수는 검색 한 번에 수백만 번 불린다 — 배열을 만들지 않는다.
+    func score(for role: Role) -> Double {
+        guard role.possible > 0 else { return 0 }
+        var earned = 0.0
+        for t in role.terms {
             // raw is 5...100 for a displayed 1...20, so shift to a 0-based scale first
-            earned += w * max(0, Double(rawAttributes[a.rawValue]) - 5)
-            possible += w * 95
+            earned += t.weight * max(0, Double(rawAttributes[t.index]) - 5)
         }
-        let score = possible > 0 ? (earned / possible) * 100 : 0
-        let fam = role.positions.map { familiarity($0) }.max() ?? .none
-        return RoleRating(role: role, score: score, familiarity: fam)
+        return (earned / role.possible) * 100
+    }
+
+    /// 역할이 요구하는 자리들 중 가장 잘 소화하는 정도.
+    func familiarity(for role: Role) -> Familiarity {
+        var best = -1
+        for i in role.positionIndices where positionRatings[i] > best {
+            best = positionRatings[i]
+        }
+        return best < 0 ? .none : Familiarity(rating: best)
     }
 
     /// Every role this player is at least competent to fill, best first.
@@ -58,17 +71,27 @@ public extension Player {
     /// phase is a real question, but it is a *separate* one: ask it with `phase: .outOfPossession`.
     func ratings(minimum: Familiarity = .competent,
                  phase: Role.Phase = .inPossession) -> [RoleRating] {
-        Role.all
-            .filter { $0.phase == phase }
+        Role.all(in: phase)
             .map { rating(for: $0) }
             .filter { $0.familiarity >= minimum }
             .sorted { $0.effectiveScore > $1.effectiveScore }
     }
 
     /// The role that gets the most out of this player, in one phase of play.
+    ///
+    /// 가장 나은 하나만 필요하므로 줄을 세우지 않는다. 예전에는 `ratings(...).first`였는데,
+    /// 그 한 줄이 선수마다 배열을 넷(거르기·매핑·거르기·정렬) 만들었다. 이 함수는 검색과
+    /// 이적 계획이 6만 8천 명에게 부르는 것이라 그 값이 그대로 초 단위로 나온다.
     func bestRole(minimum: Familiarity = .competent,
                   phase: Role.Phase = .inPossession) -> RoleRating? {
-        ratings(minimum: minimum, phase: phase).first
+        var best: RoleRating?
+        for role in Role.all(in: phase) {
+            let fam = familiarity(for: role)
+            guard fam >= minimum else { continue }
+            let rating = RoleRating(role: role, score: score(for: role), familiarity: fam)
+            if rating.effectiveScore > (best?.effectiveScore ?? -1) { best = rating }
+        }
+        return best
     }
 }
 

@@ -79,6 +79,24 @@ public struct Role: Identifiable, Sendable {
     public let key: Set<Attribute>
     public let preferred: Set<Attribute>
 
+    /// 점수 한 항: 능력치 자리와 그 가중치.
+    struct Term: Sendable {
+        let index: Int
+        let weight: Double
+    }
+
+    /// 점수에 실제로 들어가는 항들. **역할을 만들 때 한 번 계산하고 끝이다.**
+    ///
+    /// 예전에는 `rating(for:)`이 부를 때마다 `scoredAttributes`가 집합을 합치고 능력치
+    /// 마흔일곱 개를 걸러 새 배열을 냈다. 선수 한 명의 최적 역할을 찾는 데 그 일이 마흔 번,
+    /// 6만 8천 명이면 270만 번이라, 검색 한 번이 10초였다.
+    let terms: [Term]
+    /// 모든 능력치가 만점일 때의 점수. 나누는 값이라 미리 더해 둔다.
+    let possible: Double
+    /// 자리를 소화하는 정도는 이 자리들 중 가장 나은 것으로 본다. `Familiarity`는 등급이
+    /// 올라갈수록 원 수치도 큰 값이라, 가장 높은 수치 하나만 찾으면 된다.
+    let positionIndices: [Int]
+
     public init(id: String, name: String, koreanName: String, phase: Phase = .inPossession,
                 positions: [Position], key: Set<Attribute>, preferred: Set<Attribute>) {
         self.id = id
@@ -88,6 +106,23 @@ public struct Role: Identifiable, Sendable {
         self.positions = positions
         self.key = key
         self.preferred = preferred
+
+        let named = key.union(preferred)
+        let scored: [Attribute] = named.isEmpty
+            ? Attribute.allCases.filter { ($0.group == .goalkeeping) == positions.contains(.gk) }
+            : Attribute.allCases.filter { named.contains($0) }
+        var terms = [Term](); terms.reserveCapacity(scored.count)
+        var possible = 0.0
+        for a in scored {
+            let meta = Weighting.metaTier[a] ?? 1.0
+            let w = key.contains(a) ? meta * Weighting.keyMultiplier
+                : preferred.contains(a) ? meta * Weighting.preferredMultiplier : meta
+            terms.append(Term(index: a.rawValue, weight: w))
+            possible += w * 95
+        }
+        self.terms = terms
+        self.possible = possible
+        self.positionIndices = positions.map(\.rawValue)
     }
 
     /// Weight for one attribute: meta tier scaled by this role's emphasis.
@@ -110,16 +145,20 @@ public struct Role: Identifiable, Sendable {
     /// A role with nothing named falls back to everything its side of the goalkeeping line,
     /// which is the old behaviour and is better than dividing by zero.
     public var scoredAttributes: [Attribute] {
-        let named = key.union(preferred)
-        if !named.isEmpty { return Attribute.allCases.filter { named.contains($0) } }
-        let gk = positions.contains(.gk)
-        return Attribute.allCases.filter { (($0.group == .goalkeeping) == gk) }
+        terms.compactMap { Attribute(rawValue: $0.index) }
     }
 }
 
 public extension Role {
     /// 역할 전체 — 공격 시 40개 + 수비 시 28개. `Roles+FM26.swift`가 생성한다.
     static let all: [Role] = inPossessionRoles + outOfPossessionRoles
+
+    /// 한 국면의 역할들. 카탈로그가 이미 국면별로 나뉘어 있으니 매번 거르지 않는다 —
+    /// 이 목록을 부르는 자리가 선수 6만 8천 명을 도는 고리 안에 있다.
+    /// 두 배열이 실제로 국면대로 나뉘어 있다는 것은 `ScoringTests`가 지킨다.
+    static func all(in phase: Phase) -> [Role] {
+        phase == .inPossession ? inPossessionRoles : outOfPossessionRoles
+    }
 
     static func byID(_ id: String) -> Role? {
         all.first { $0.id == id } ?? legacyIDs[id].flatMap { alias in all.first { $0.id == alias } }

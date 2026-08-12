@@ -15,6 +15,16 @@ public enum PositionGroup: String, CaseIterable, Sendable {
         }
     }
 
+    /// `allCases` 안에서의 자리. 집단별 누적을 평평한 배열에 담을 때 쓴다.
+    var index: Int {
+        switch self {
+        case .gk: 0;           case .centreBack: 1
+        case .fullBack: 2;     case .defensiveMid: 3
+        case .centralMid: 4;   case .wide: 5
+        case .attackingMid: 6; case .striker: 7
+        }
+    }
+
     public init(_ p: Position) {
         switch p {
         case .gk: self = .gk
@@ -47,31 +57,48 @@ public struct DevelopmentCurve: Sendable {
     /// group → attribute → mean raw value at each anchor.
     private let table: [PositionGroup: [Int: [Double]]]
 
+    /// 능력치 55개 × 앵커 4개를 집단마다 모은다.
+    ///
+    /// 합을 사전 세 겹(`acc[g]![i]![w]`)에 담았더니 이 고리 안에서만 사전 조회가 750만 번
+    /// 일었고, 곡선 한 벌에 1초가 걸렸다. 곡선은 이적 계획·재계약·승계·검색이 모두 쓰는
+    /// 값이라 그 1초가 화면마다 붙었다. 자리 수가 미리 정해져 있으니 평평한 배열에 담는다.
     public init(players: [Player]) {
-        var acc = [PositionGroup: [Int: [(sum: Double, n: Int)]]]()
-        for g in PositionGroup.allCases {
-            acc[g] = Dictionary(uniqueKeysWithValues: (0..<55).map {
-                ($0, Array(repeating: (sum: 0.0, n: 0), count: Self.anchors.count))
-            })
-        }
+        let groupCount = PositionGroup.allCases.count
+        let anchorCount = Self.anchors.count
+        let stride = 55 * anchorCount
+        var sum = [Double](repeating: 0, count: groupCount * stride)
+        var n = [Int](repeating: 0, count: groupCount * stride)
+
+        // 한 선수가 소화하는 자리의 집단들. 집합을 만들지 않으려고 비트로 센다.
+        var seen = [Bool](repeating: false, count: groupCount)
         for p in players {
             guard p.currentAbility >= 55, p.currentAbility <= 200 else { continue }
             guard let w = Self.windows.firstIndex(where: { $0.contains(p.currentAbility) })
             else { continue }
             // A versatile player informs every family he can actually play in.
-            let groups = Set(p.playablePositions.map(PositionGroup.init))
-            for g in groups {
+            for i in seen.indices { seen[i] = false }
+            for position in Position.allCases where p.familiarity(position).isPlayable {
+                seen[PositionGroup(position).index] = true
+            }
+            for g in 0..<groupCount where seen[g] {
+                let base = g * stride
                 for i in 0..<55 where p.rawAttributes[i] > 0 {
-                    acc[g]![i]![w].sum += Double(p.rawAttributes[i])
-                    acc[g]![i]![w].n += 1
+                    let k = base + i * anchorCount + w
+                    sum[k] += Double(p.rawAttributes[i])
+                    n[k] += 1
                 }
             }
         }
+
         var out = [PositionGroup: [Int: [Double]]]()
-        for (g, attrs) in acc {
-            var t = [Int: [Double]]()
-            for (i, buckets) in attrs {
-                var v = buckets.map { $0.n >= Self.minimumSample ? $0.sum / Double($0.n) : Double.nan }
+        for (g, group) in PositionGroup.allCases.enumerated() {
+            var t = [Int: [Double]](minimumCapacity: 55)
+            for i in 0..<55 {
+                let base = g * stride + i * anchorCount
+                var v = (0..<anchorCount).map {
+                    n[base + $0] >= Self.minimumSample
+                        ? sum[base + $0] / Double(n[base + $0]) : Double.nan
+                }
                 // Thin anchors — usually the very top — carry the previous level forward rather
                 // than inventing a number.
                 for k in v.indices where v[k].isNaN {
@@ -79,7 +106,7 @@ public struct DevelopmentCurve: Sendable {
                 }
                 t[i] = v
             }
-            out[g] = t
+            out[group] = t
         }
         self.table = out
     }
@@ -194,9 +221,8 @@ public extension Snapshot {
     /// ceiling may look high but they will never spend it.
     func prospects(maxAge: Int = 23, minimumProjectedPercentile: Double = 70,
                    limit: Int = 20, inSquadOnly: Bool = false) -> [Prospect] {
-        let curve = DevelopmentCurve(players: players)
+        let curve = curves.growth
         let pool = inSquadOnly ? squad : players
-        var benches = [String: Benchmark]()
         var out = [Prospect]()
 
         for p in pool {
@@ -207,12 +233,7 @@ public extension Snapshot {
             let then = p.projectedRating(for: role, using: curve, age: age)
             guard then.score > nowRating.score else { continue }
 
-            let key = role.id
-            let bench = benches[key] ?? {
-                let b = Benchmark(role: role, league: me.league, players: players)
-                benches[key] = b
-                return b
-            }()
+            let bench = benchmark(role, in: .league(me.league))
             let pct = bench.percentile(of: then.score)
             guard pct >= minimumProjectedPercentile else { continue }
             out.append(Prospect(player: p, age: age, role: role, now: nowRating.score,

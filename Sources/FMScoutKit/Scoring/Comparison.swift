@@ -36,7 +36,7 @@ public extension Snapshot {
         // 서로 다른 자리로 잰 점수를 나란히 놓게 되고, 그건 비교가 아니라 착시다.
         guard let role = role ?? players.first?.bestRole()?.role else { return nil }
         let scores = players.map { $0.rating(for: role).score }
-        let curve = DevelopmentCurve(players: self.players)
+        let curve = curves.growth
 
         func row(_ label: String, _ raw: [Double], _ display: [String],
                  higherIsBetter: Bool = true) -> ComparisonRow {

@@ -78,7 +78,11 @@ public struct PlayerHit: Sendable {
 
 public extension Snapshot {
     /// 조건에 맞는 선수를, 물어본 자리 기준 적합도 순으로.
-    func search(_ query: PlayerQuery, limit: Int = 60) -> [PlayerHit] {
+    ///
+    /// - Parameter curve: 성장 곡선. 스냅샷 전체를 훑어 만드는 것이라 앱은 이미 갖고 있다 —
+    ///   넘겨주면 검색 한 번마다 다시 만들지 않는다.
+    func search(_ query: PlayerQuery, limit: Int = 60,
+                curve: DevelopmentCurve? = nil) -> [PlayerHit] {
         // 점수를 잴 역할: 포지션을 골랐으면 그 자리, 아니면 각자의 최적 역할.
         let askedPosition = query.positions.sorted { $0.rawValue < $1.rawValue }.first
         let role = askedPosition.map { Role.primary(for: $0) }
@@ -88,17 +92,13 @@ public extension Snapshot {
             guard let today = date, let rules = RegistrationRules[me.league] else { return nil }
             return SquadRegistration(squad: squad, rules: rules, on: today)
         }()
-        let curve = DevelopmentCurve(players: players)
+        let curve = curve ?? curves.growth
         // 조건이 켜졌을 때만 센다 — 4만 명을 정렬하는 값이라 매 검색마다 낼 일이 아니다.
         let lesserKnownCutoff = query.onlyLesserKnown ? knownReputationCutoff : .max
-        var benches = [String: Benchmark]()
-        func bench(_ r: Role) -> Benchmark {
-            if let b = benches[r.id] { return b }
-            let b = Benchmark(role: r, scope: .peers(of: me, reputation: reputation),
-                              players: players)
-            benches[r.id] = b
-            return b
-        }
+        // 견줄 상대는 역할과 무관하니 한 번만 추린다. 스냅샷이 들고 있어서 검색을 다시
+        // 해도 다시 추리지 않는다.
+        let scope = BenchmarkScope.peers(of: me, reputation: reputation)
+        func bench(_ r: Role) -> Benchmark { benchmark(r, in: scope) }
 
         var out = [PlayerHit]()
         for p in players {

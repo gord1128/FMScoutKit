@@ -40,10 +40,106 @@ public struct Snapshot: Sendable {
     public let date: FMDate?
     public let players: [Player]
 
+    /// 만들기 비싼 파생값들의 보관함. 값 타입인 스냅샷과 함께 실려 다닌다.
+    let derived: Derived
+
     public init(me: ManagedTeam, date: FMDate?, players: [Player]) {
         self.me = me
         self.date = date
         self.players = players
+        self.derived = Derived()
+    }
+
+    /// 나이·성장·커리어 곡선. **한 스냅샷에 한 벌뿐이다.**
+    ///
+    /// 셋을 만드는 데 선수 6만 8천 명을 통째로 훑는다(합쳐 1초). 그런데 이적 계획도,
+    /// 재계약도, 후계도, 자리별 후보도 각자 새로 만들고 있었다 — '이적 계획' 화면을 한 번
+    /// 여는 데 이 곡선이 여덟 벌 만들어졌다. 스냅샷이 그대로면 곡선도 그대로다.
+    public var curves: Curves { derived.curves(players: players, today: date) }
+
+    public struct Curves: Sendable {
+        public let growth: DevelopmentCurve
+        public let aging: AgeCurve
+        public let careers: CareerCurve
+    }
+
+    /// 어떤 비교 범위에서 이 역할에 요구되는 수준. 스냅샷마다 한 번만 잰다.
+    ///
+    /// 자리 열넷을 진단하려면 기준선도 열넷인데, 예전에는 하나마다 6만 8천 명을 걸러 구단별로
+    /// 묶고 주급순으로 줄을 세웠다. 견줄 상대는 역할과 상관이 없으니 그 추리는 한 번이면 된다.
+    public func benchmark(_ role: Role, in scope: BenchmarkScope,
+                          minimumFamiliarity: Familiarity = .competent) -> Benchmark {
+        let pool = pool(scope)
+        return derived.benchmark("\(scope.label)\u{1}\(role.id)\u{1}\(minimumFamiliarity.rawValue)") {
+            Benchmark(role: role, pool: pool, minimumFamiliarity: minimumFamiliarity)
+        }
+    }
+
+    /// 이 범위가 가리키는 선수 풀.
+    ///
+    /// 이름표로 캐시한다. 범위는 함수를 들고 다녀서 그 자체로는 견줄 수 없지만, 이름표가
+    /// 범위를 정하는 값들(리그 이름·명성 구간)에서 만들어지므로 이름표가 같으면 범위도 같다.
+    public func pool(_ scope: BenchmarkScope) -> BenchmarkPool {
+        derived.pool(scope.label) { BenchmarkPool(scope: scope, players: players) }
+    }
+
+    /// 스냅샷 하나에서 나오는, 두 번 만들 이유가 없는 값들.
+    ///
+    /// 스냅샷은 값 타입이라 이런 것을 담아 둘 자리가 없어서, 참조 하나를 함께 들고 다닌다.
+    /// 스냅샷을 복사해도 이 보관함은 공유된다 — 담긴 값이 `players`에서만 나오고 `players`는
+    /// 바뀌지 않으므로 옳다.
+    ///
+    /// 잠금은 이 값들이 메인 스레드 밖에서도 채워지기 때문이다. 둘이 동시에 채우면 같은 것을
+    /// 두 번 만들 뿐 답이 달라지지는 않지만, 사전과 배열이 반쯤 쓰인 채로 읽히면 안 된다.
+    /// **만드는 동안에는 잠그지 않는다** — 만드는 쪽이 다시 이 보관함을 찾으면 잠긴 채로
+    /// 서로를 기다리게 된다.
+    final class Derived: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _curves: Curves?
+        private var _index: [UInt32: Int]?
+        private var _squad: [Player]?
+        private var _pools = [String: BenchmarkPool]()
+        private var _benchmarks = [String: Benchmark]()
+
+        private func read<T>(_ get: () -> T?, _ set: (T) -> Void, _ build: () -> T) -> T {
+            lock.lock()
+            let hit = get()
+            lock.unlock()
+            if let hit { return hit }
+            let made = build()
+            lock.lock()
+            set(made)
+            lock.unlock()
+            return made
+        }
+
+        func curves(players: [Player], today: FMDate?) -> Curves {
+            read({ _curves }, { _curves = $0 }) {
+                Curves(growth: DevelopmentCurve(players: players),
+                       aging: AgeCurve(players: players, today: today),
+                       careers: CareerCurve(players: players, today: today))
+            }
+        }
+
+        func index(_ players: [Player]) -> [UInt32: Int] {
+            read({ _index }, { _index = $0 }) {
+                var i = [UInt32: Int](minimumCapacity: players.count)
+                for (n, p) in players.enumerated() where i[p.id] == nil { i[p.id] = n }
+                return i
+            }
+        }
+
+        func squad(_ build: () -> [Player]) -> [Player] {
+            read({ _squad }, { _squad = $0 }, build)
+        }
+
+        func pool(_ label: String, _ build: () -> BenchmarkPool) -> BenchmarkPool {
+            read({ _pools[label] }, { _pools[label] = $0 }, build)
+        }
+
+        func benchmark(_ key: String, _ build: () -> Benchmark) -> Benchmark {
+            read({ _benchmarks[key] }, { _benchmarks[key] = $0 }, build)
+        }
     }
 
     /// Age on the current in-game date. `nil` when either date is unknown.
@@ -72,9 +168,11 @@ public struct Snapshot: Sendable {
     /// that way, against a squad list of 26 — so where FMProbe 1.23+ marks who the club's own list
     /// names, that wins. Older dumps carry no mark and keep the previous behaviour.
     public var squad: [Player] {
-        let byTeam = players.filter { $0.teamID == me.teamID }
-        let confirmed = byTeam.filter { $0.squadListConfirmed == true }
-        return confirmed.isEmpty ? byTeam : confirmed
+        derived.squad {
+            let byTeam = players.filter { $0.teamID == me.teamID }
+            let confirmed = byTeam.filter { $0.squadListConfirmed == true }
+            return confirmed.isEmpty ? byTeam : confirmed
+        }
     }
 
     /// The club's other sides — reserves and age-group teams.
@@ -104,8 +202,10 @@ public struct Snapshot: Sendable {
         players.filter { $0.league == league }
     }
 
+    /// 선수 하나를 id로. 훑지 않고 색인으로 찾는다 — 관심 목록 한 장을 그리는 데만도
+    /// 이 첨자가 수십 번 불리고, 한 번이 6만 8천 명 훑기였다.
     public subscript(id: UInt32) -> Player? {
-        players.first { $0.id == id }
+        derived.index(players)[id].map { players[$0] }
     }
 }
 
@@ -136,6 +236,11 @@ public enum DumpLoader {
 
     /// Decode a dump already in memory — how ``SnapshotStore`` reads an archived snapshot back
     /// after decompressing it, without staging a temporary file.
+    ///
+    /// `JSONSerialization` 으로 직접 읽어 보았다. 40MB를 푸는 데 `Codable` 4.6초, 그쪽 3.9초로
+    /// 14% 빨랐지만, 필드 뜻을 적어 둔 곳이 두 벌이 되어 FMProbe가 필드를 늘릴 때 한쪽만
+    /// 고쳐도 아무도 모르게 된다. 이 읽기는 이제 메인 스레드 밖에서 도니 0.7초는 그 값을
+    /// 하지 못한다 — 길은 하나로 둔다.
     public static func load(data: Data) throws -> Snapshot {
         let raw = try JSONDecoder().decode(RawDump.self, from: data)
         guard !raw.my.club.isEmpty else {

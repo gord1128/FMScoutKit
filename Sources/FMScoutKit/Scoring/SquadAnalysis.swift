@@ -109,7 +109,7 @@ public struct SquadAnalysis: Sendable {
 
         for pos in positions {
             let role = tactic?.role(for: pos) ?? Role.primary(for: pos)
-            let bench = Benchmark(role: role, scope: scope, players: snapshot.players)
+            let bench = snapshot.benchmark(role, in: scope)
             let options = squad
                 .filter { $0.familiarity(pos).isPlayable }
                 .map { p -> (Player, RoleRating, Double) in

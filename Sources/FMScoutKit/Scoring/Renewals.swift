@@ -66,9 +66,8 @@ public struct Renewals: Sendable {
     /// - Parameter within: 몇 개월 안에 만료되는 계약까지 볼 것인가. 두 해를 기본으로 두는
     ///   이유는, 한 해가 남았을 때는 이미 협상력이 상당히 사라진 뒤이기 때문이다.
     public init(snapshot: Snapshot, plan: TransferPlan, within months: Int = 24) {
-        let growth = DevelopmentCurve(players: snapshot.players)
-        let aging = AgeCurve(players: snapshot.players, today: snapshot.date)
-        let careers = CareerCurve(players: snapshot.players, today: snapshot.date)
+        let curves = snapshot.curves
+        let growth = curves.growth, aging = curves.aging, careers = curves.careers
 
         items = plan.entries.compactMap { entry -> Item? in
             guard let left = entry.monthsLeftOnContract, left <= months else { return nil }

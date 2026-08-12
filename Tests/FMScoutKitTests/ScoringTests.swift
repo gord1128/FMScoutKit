@@ -64,6 +64,58 @@ struct RoleWeightTests {
 
 @Suite("Role rating")
 struct RoleRatingTests {
+    /// `Role.all(in:)`은 카탈로그의 두 배열을 그대로 돌려준다 — 국면으로 거르지 않는다.
+    /// 그 빠른 길은 두 배열이 실제로 국면대로 갈려 있을 때만 옳다. 새 역할을 엉뚱한 배열에
+    /// 적어 넣으면 그 역할은 조용히 반대편 국면에서 평가된다.
+    @Test("역할 카탈로그는 국면대로 갈려 있다")
+    func cataloguePartition() {
+        #expect(Role.inPossessionRoles.allSatisfy { $0.phase == .inPossession })
+        #expect(Role.outOfPossessionRoles.allSatisfy { $0.phase == .outOfPossession })
+        for phase in Role.Phase.allCases {
+            #expect(Role.all(in: phase).map(\.id) == Role.all.filter { $0.phase == phase }.map(\.id))
+        }
+    }
+
+    /// 점수 항은 이제 역할을 만들 때 미리 계산해 둔다. 미리 계산한 것과 그때그때 세는 것이
+    /// 어긋나면 앱 전체의 점수가 조용히 달라지므로, 역할 예순여덟 개 전부를 대조한다.
+    @Test("미리 계산한 가중치가 역할 정의와 일치한다")
+    func precomputedWeights() {
+        for role in Role.all {
+            let named = role.key.union(role.preferred)
+            let expected = named.isEmpty
+                ? Attribute.allCases.filter { ($0.group == .goalkeeping) == role.positions.contains(.gk) }
+                : Attribute.allCases.filter { named.contains($0) }
+            #expect(role.scoredAttributes == expected, "\(role.id) 능력치 목록")
+            #expect(role.terms.count == expected.count, "\(role.id) 항 개수")
+            for term in role.terms {
+                let a = Attribute(rawValue: term.index)!
+                #expect(term.weight == role.weight(a), "\(role.id) · \(a.koreanName) 가중치")
+            }
+            #expect(role.possible == expected.reduce(0) { $0 + role.weight($1) * 95 },
+                    "\(role.id) 만점")
+        }
+    }
+
+    /// 성장 곡선이 집단별 누적을 평평한 배열에 담고 `index`로 자리를 잡는다. 그 자리가
+    /// `allCases` 순서와 어긋나면 한 집단의 표본이 다른 집단 몫으로 들어간다 — 값은
+    /// 그럴듯하게 나오고 아무도 못 알아챈다.
+    @Test("PositionGroup.index는 allCases 순서 그대로다")
+    func groupIndexOrder() {
+        for (i, g) in PositionGroup.allCases.enumerated() { #expect(g.index == i) }
+    }
+
+    /// 가장 나은 역할 하나만 찾는 빠른 길이, 전부 줄 세워 첫째를 집는 것과 같은 답을 내야 한다.
+    @Test("bestRole은 ratings의 첫째와 같다")
+    func bestMatchesSortedFirst() {
+        var ratings = [Int](repeating: 12, count: 15)
+        ratings[Position.dc.rawValue] = 20
+        ratings[Position.dm.rawValue] = 17
+        let p = makePlayer(rawAttributeValue: 60, positionRatings: ratings)
+        for phase in Role.Phase.allCases {
+            #expect(p.bestRole(phase: phase)?.role.id == p.ratings(phase: phase).first?.role.id)
+            #expect(p.bestRole(phase: phase)?.score == p.ratings(phase: phase).first?.score)
+        }
+    }
     /// The scale has to mean the same thing across roles or percentiles are meaningless.
     @Test("all attributes at the floor score 0, all at the ceiling score 100")
     func normalisation() {
