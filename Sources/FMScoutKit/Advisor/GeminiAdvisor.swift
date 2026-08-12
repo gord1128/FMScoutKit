@@ -2,8 +2,8 @@ import Foundation
 
 /// Gemini API를 쓰는 조언자.
 ///
-/// **키는 이 코드가 만들지도, 저장하지도 않는다.** 사용자가 환경변수나 파일에 두고,
-/// 여기서는 읽기만 한다. 로그·오류 메시지 어디에도 키가 실려 나가지 않게 한다.
+/// 키는 ``GeminiKey``가 맡는다. 이 타입은 **읽어서 헤더에 실을 뿐** 들고 있지 않으며,
+/// 로그·오류 메시지 어디에도 키가 실려 나가지 않게 한다.
 ///
 /// 요청 형식은 2026년 8월 기준 공식 문서(`/v1beta/interactions`)를 따랐다. 응답에서 결과가
 /// 어느 필드에 들어가는지는 문서에 명시돼 있지 않아, **알 만한 자리를 순서대로 훑고
@@ -25,35 +25,51 @@ public struct GeminiAdvisor: Advisor {
 
     public let models: [String]
     public var model: String { models[0] }
-    private let key: String?
     private let session: URLSession
 
     /// 키를 찾는 자리. 앞에서부터 먼저 잡히는 것을 쓴다.
-    public static var keyLocations: [String] {
-        ["환경변수 GEMINI_API_KEY",
-         "~/.config/fmscout/gemini.key"]
-    }
+    public static var keyLocations: [String] { GeminiKey.locations }
 
     public init(models: [String] = GeminiAdvisor.defaultModels, session: URLSession = .shared) {
         self.models = models.isEmpty ? GeminiAdvisor.defaultModels : models
         self.session = session
-        self.key = GeminiAdvisor.findKey()
     }
 
-    public var isAvailable: Bool { key?.isEmpty == false }
+    /// **만들 때가 아니라 보낼 때 읽는다.** 붙잡아 두면 설정에서 키를 바꿔도 앱을 껐다
+    /// 켜기 전까지 옛 키로 나간다. 40바이트짜리 파일이라 매번 읽어도 값이 없다.
+    private var key: String? { GeminiKey.find() }
 
-    private static func findKey() -> String? {
-        if let env = ProcessInfo.processInfo.environment["GEMINI_API_KEY"],
-           !env.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return env.trimmingCharacters(in: .whitespacesAndNewlines)
+    public var isAvailable: Bool { key != nil }
+
+    // ── 키 확인 ─────────────────────────────────────────────────────────────
+
+    public enum Check: Sendable, Equatable {
+        case ok
+        /// 키는 살아 있는데 오늘 몫을 다 썼다.
+        case quotaExhausted
+    }
+
+    /// 키가 실제로 먹는지 한 번 물어본다.
+    ///
+    /// 형식만 그럴듯하고 죽은 키를 저장해 두면 리포트를 뽑는 순간에야 알게 된다.
+    /// 그래서 넣는 자리에서 확인할 수 있게 한다.
+    ///
+    /// 429는 **통과로 본다** — 키가 거부된 것이 아니라 오늘 한도를 다 쓴 것이고,
+    /// 둘을 같이 묶으면 고칠 수 없는 것을 고치라고 말하게 된다. 200이 온 뒤의 형식
+    /// 문제도 통과다 — 여기서 묻는 것은 키가 받아들여지는가지 응답이 예쁜가가 아니다.
+    /// 사다리를 타지 않고 **첫 모델만** 부른다. 확인 한 번에 요청 넷을 쓰지 않는다.
+    public func check() async throws -> Check {
+        guard isAvailable else {
+            throw AdvisorError.noAPIKey(searched: GeminiAdvisor.keyLocations)
         }
-        let file = URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent(".config/fmscout/gemini.key")
-        if let text = try? String(contentsOf: file, encoding: .utf8) {
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return trimmed }
+        do {
+            _ = try await send("'ok'이라고만 답하라.", schema: nil, model: models[0])
+            return .ok
+        } catch AdvisorError.http(let status, _) where status == 429 {
+            return .quotaExhausted
+        } catch AdvisorError.unexpectedResponse {
+            return .ok
         }
-        return nil
     }
 
     // ── 분류 ────────────────────────────────────────────────────────────────
