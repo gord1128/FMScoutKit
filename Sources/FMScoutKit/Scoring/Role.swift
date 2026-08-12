@@ -63,8 +63,10 @@ public struct Role: Identifiable, Sendable {
 
         public var koreanName: String {
             switch self {
-            case .inPossession: "공격 시"
-            case .outOfPossession: "수비 시"
+            // FM26 한국어판이 이 두 국면을 부르는 이름 그대로다. 앱이 쓰던 "공격 시 /
+            // 수비 시"도, 전술 화면이 쓰던 "공격 국면 / 수비 국면"도 게임에는 없는 말이었다.
+            case .inPossession: "공 소유 시"
+            case .outOfPossession: "공 비소유 시"
             }
         }
     }

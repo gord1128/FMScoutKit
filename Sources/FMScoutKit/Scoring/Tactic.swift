@@ -271,8 +271,8 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
     /// 형태가 아니라 내려서서 지키는 형태다.
     public func shapeName(in phase: Role.Phase) -> String {
         switch phase {
-        case .inPossession: "공격 시 \(shape(in: .inPossession))"
-        case .outOfPossession: "수비 시 \(shape(in: .outOfPossession)) 블록"
+        case .inPossession: "공 소유 시 \(shape(in: .inPossession))"
+        case .outOfPossession: "공 비소유 시 \(shape(in: .outOfPossession)) 블록"
         }
     }
 

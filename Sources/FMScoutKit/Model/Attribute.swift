@@ -49,31 +49,43 @@ public enum Attribute: Int, CaseIterable, Sendable {
         }
     }
 
+    /// FM26 한국어판이 화면에 적는 이름 그대로.
+    ///
+    /// 지어내거나 줄이지 않는다 — 이 앱을 쓰는 사람은 게임에서 본 이름으로 선수를 기억한다.
+    /// 게임이 `골 결정력`이라고 쓰는 것을 `결정력`으로 적으면, 맞는 말처럼 보여서 더 나쁘다.
+    ///
+    /// 근거는 게임 자신이다. `languages.fmf`(zstd, UTF-8)를 풀면 능력치 이름표가
+    /// `결정 → 골 결정력`처럼 짧은 이름과 긴 이름의 짝으로 들어 있고, 그것도 모자라
+    /// 게임이 스스로 능력치를 나열한다 — "추적자는 **일대일 마크**, 집중력, **예측력**에
+    /// 따라 결정됩니다." 커뮤니티 대조표는 여기서 여러 개 틀렸으니 그쪽을 보지 말 것.
+    ///
+    /// **`체력`과 `지구력`을 다시 뒤집지 말 것.** 게임에서 `지구력`은 Stamina의 이름이고
+    /// Natural Fitness는 `타고난 체력`이다. 예전에는 이 둘이 서로 바뀌어 있었다.
     public var koreanName: String {
         switch self {
-        case .crossing: "크로스";        case .dribbling: "드리블"
-        case .finishing: "결정력";       case .heading: "헤딩"
-        case .longShots: "중거리슛";     case .marking: "마크"
-        case .offTheBall: "오프더볼";    case .passing: "패스"
-        case .penaltyTaking: "PK";       case .tackling: "태클"
-        case .vision: "시야";            case .handling: "핸들링"
-        case .aerialReach: "공중장악";   case .commandOfArea: "지역장악"
-        case .communication: "의사소통"; case .kicking: "킥"
-        case .throwing: "던지기";        case .anticipation: "예측"
-        case .decisions: "판단력";       case .oneOnOnes: "일대일"
-        case .positioning: "위치선정";   case .reflexes: "반사신경"
-        case .firstTouch: "퍼스트터치";  case .technique: "기술"
-        case .flair: "임기응변";         case .corners: "코너킥"
-        case .teamwork: "팀워크";        case .workRate: "활동량"
-        case .longThrows: "롱스로";      case .eccentricity: "돌출성향"
-        case .rushingOut: "돌진";        case .punching: "펀칭"
-        case .acceleration: "가속도";    case .freeKicks: "프리킥"
-        case .strength: "몸싸움";        case .stamina: "체력"
-        case .pace: "속도";              case .jumpingReach: "점프"
-        case .leadership: "리더십";      case .balance: "균형감각"
-        case .bravery: "대담성";         case .aggression: "적극성"
-        case .agility: "민첩성";         case .naturalFitness: "지구력"
-        case .determination: "투지";     case .composure: "침착성"
+        case .crossing: "크로스";             case .dribbling: "드리블"
+        case .finishing: "골 결정력";         case .heading: "헤더"
+        case .longShots: "중거리 슛";         case .marking: "일대일 마크"
+        case .offTheBall: "오프 더 볼";       case .passing: "패스"
+        case .penaltyTaking: "페널티킥";      case .tackling: "태클"
+        case .vision: "시야";                 case .handling: "볼 핸들링"
+        case .aerialReach: "공중 장악력";     case .commandOfArea: "페널티 박스 장악력"
+        case .communication: "수비 조율";     case .kicking: "골킥"
+        case .throwing: "공 던지기";          case .anticipation: "예측력"
+        case .decisions: "판단력";            case .oneOnOnes: "일대일 방어"
+        case .positioning: "위치 선정";       case .reflexes: "반사 신경"
+        case .firstTouch: "퍼스트 터치";      case .technique: "개인기"
+        case .flair: "천재성";                case .corners: "코너킥"
+        case .teamwork: "팀워크";             case .workRate: "활동량"
+        case .longThrows: "장거리 스로인";    case .eccentricity: "기행"
+        case .rushingOut: "돌진";             case .punching: "펀칭 빈도"
+        case .acceleration: "가속도";         case .freeKicks: "프리킥"
+        case .strength: "몸싸움";             case .stamina: "지구력"
+        case .pace: "주력";                   case .jumpingReach: "점프 거리"
+        case .leadership: "리더십";           case .balance: "균형 감각"
+        case .bravery: "대담성";              case .aggression: "적극성"
+        case .agility: "민첩성";              case .naturalFitness: "타고난 체력"
+        case .determination: "승부욕";        case .composure: "침착성"
         case .concentration: "집중력"
         }
     }

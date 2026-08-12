@@ -405,7 +405,7 @@ struct TwoPhaseTacticTests {
                                oopPosition: .ml, oopRoleID: "trackingWideMidfielder-oop")
         #expect(slot.position(in: .inPossession) == .aml)
         #expect(slot.position(in: .outOfPossession) == .ml)
-        #expect(slot.role(in: .outOfPossession).koreanName == "추적형 측면 미드필더")
+        #expect(slot.role(in: .outOfPossession).koreanName == "추적형 와이드 미드필더")
     }
 
     @Test("국면에 안 맞는 역할을 적어 두면 무시한다")

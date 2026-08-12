@@ -90,7 +90,7 @@ public enum AdvisorContext {
         }
         if let m = t.monthsLeftOnContract, m <= 12 { bits.append("계약 \(m)개월") }
         if t.player.guideValue > 0 {
-            var money = "가격 \(Money.short(t.player.guideValue, in: currency))"
+            var money = "이적 가치 \(Money.short(t.player.guideValue, in: currency))"
             if let share = budget?.share(ofBudget: t.player.guideValue) {
                 money += "(이적 예산의 \(Int(share * 100))%)"
             }
@@ -115,10 +115,10 @@ public enum AdvisorContext {
         // 돈은 이미 사용자 통화로 환산해서 넘긴다. 모델에게 환율을 시키지 않는다.
         if let b = Budget(snapshot: snapshot) {
             lines.append("재정: 이적 예산 \(Money.short(b.transfer, in: currency))"
-                + " · 임금 예산 \(Money.weekly(b.wage, in: currency))"
+                + " · 주급 예산 \(Money.weekly(b.wage, in: currency))"
                 + " · 잔고 \(Money.short(b.balance, in: currency))"
                 + " · 선수 급여 합계 \(Money.weekly(b.playerWageBill, in: currency))"
-                + " (임금 예산에는 스태프 급여도 들어가므로 둘을 빼서 여유분을 말하지 말 것)")
+                + " (주급 예산에는 스태프 급여도 들어가므로 둘을 빼서 여유분을 말하지 말 것)")
         }
 
         // 공을 잃었을 때 약해지는 자리. 전술을 적어 두지 않았으면 말할 수 없다.

@@ -9,8 +9,11 @@ public struct PlayerQuery: Sendable, Equatable {
     public var positions: Set<Position> = []
     public var maxAge: Int?
     public var minAge: Int?
-    /// 가이드 가치 상한 (GBP). FM의 '이적 가치'는 이적 리스트에 오른 선수만 채워져 있어
-    /// 쓸 수 없다 — 전원 0이다.
+    /// 이적 가치 상한 (GBP) — 화면이 '이적 가치'로 보여주는 값, 즉 ``Player/guideValue``다.
+    ///
+    /// 덤프에는 값이 둘(`gv`·`xv`) 들어오는데 쓸 수 있는 것은 `gv` 하나다. `xv`는 이 세이브
+    /// 68,132명 **전원이 미설정**이라, 어느 화면에도 낼 수 없다. 게임 프로필에는 늘 값이
+    /// 떠 있으니 거기 적힌 '이적 가치'는 `gv` 쪽이다 — 예전 주석은 이 둘을 거꾸로 알았다.
     public var maxValue: Int?
     public var leagues: Set<String> = []
     /// 성장 여지가 남은 선수만.
@@ -20,7 +23,7 @@ public struct PlayerQuery: Sendable, Equatable {
     /// 계약이 이 개월 수 이하로 남은 선수만.
     ///
     /// 돈이 없는 구단에 상단 영입이 열리는 거의 유일한 길이다. **만료일을 모르는 선수는
-    /// 빠진다** — 가격과 같다. 모르는 것을 "얼마 안 남았다"로 셈하면 안 된다.
+    /// 빠진다** — 이적 가치와 같다. 모르는 것을 "얼마 안 남았다"로 셈하면 안 된다.
     public var maxContractMonths: Int?
     /// 이름이 알려지지 않은 선수만.
     ///
@@ -49,7 +52,7 @@ public struct PlayerQuery: Sendable, Equatable {
         }
         if let a = minAge { out.append("\(a)세 이상") }
         if let a = maxAge { out.append("\(a)세 이하") }
-        if let v = maxValue { out.append("가이드가 ≤ \(v / 1_000_000)M") }
+        if let v = maxValue { out.append("이적 가치 ≤ \(v / 1_000_000)M") }
         if !leagues.isEmpty { out.append(leagues.sorted().joined(separator: ", ")) }
         if onlyWithGrowth { out.append("성장 여지 있음") }
         if onlyRegistrable { out.append("등록 가능") }
@@ -106,7 +109,7 @@ public extension Snapshot {
             if !query.positions.isEmpty
                 && !query.positions.contains(where: { p.familiarity($0).isPlayable }) { continue }
             if !query.leagues.isEmpty && !(p.league.map(query.leagues.contains) ?? false) { continue }
-            // 가격을 **모르는** 선수는 값싼 선수가 아니다. 예전에는 `guideValue > v`로만 걸러서
+            // 이적 가치를 **모르는** 선수는 값싼 선수가 아니다. 예전에는 `guideValue > v`로만 걸러서
             // 값이 0인 선수가 전부 통과했다 — 1군의 4분의 1이 그렇다(가치가 비어 있거나
             // 센티널이라 파싱에서 0으로 눕힌 선수들). "이 값 이하"는 값을 아는 선수에게만 할 수
             // 있는 말이다.

@@ -55,7 +55,7 @@ public extension Snapshot {
                        - p.rating(for: role).score)
         }
         let values = players.map { Double($0.guideValue) }
-        // 가성비: 적합도 한 점당 가격. 값이 없으면 비교에서 빠지도록 0으로 둔다.
+        // 가성비: 적합도 한 점당 이적 가치. 값이 없으면 비교에서 빠지도록 0으로 둔다.
         let valuePerPoint = zip(scores, values).map { score, v -> Double in
             v > 0 && score > 0 ? score / (v / 1_000_000) : 0
         }
@@ -72,7 +72,7 @@ public extension Snapshot {
         let valueText: [String] = players.map {
             $0.guideValue > 0 ? "£\($0.guideValue / 1_000_000)M" : "—"
         }
-        rows.append(row("가이드가", values, valueText, higherIsBetter: false))
+        rows.append(row("이적 가치", values, valueText, higherIsBetter: false))
         rows.append(row("가성비 (적합도/£M)", valuePerPoint,
                         valuePerPoint.map { $0 > 0 ? String(format: "%.1f", $0) : "—" }))
         let wages: [Double] = players.map { Double($0.weeklyWage) }

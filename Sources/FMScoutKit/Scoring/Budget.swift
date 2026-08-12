@@ -48,7 +48,7 @@ public struct Budget: Sendable {
             case .comfortable: "예산 내"
             case .stretch: "예산 대부분"
             case .beyond: "예산 초과"
-            case .unpriced: "가격 미상"
+            case .unpriced: "이적 가치 미상"
             }
         }
     }
