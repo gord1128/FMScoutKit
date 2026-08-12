@@ -123,22 +123,26 @@ public struct StartingXI: Sendable {
         }) else { return nil }
 
         let origin = spots[seed.index]
+        // 둘레라고 부를 만한 범위는 좁아야 한다. 넓게 잡으면 2선이 통째로 묶여서 "구역"이
+        // 아니라 "이 근처 어딘가"가 되고, 사각형이 옆 선수의 이름표까지 삼킨다.
         let cluster = weak.filter {
-            abs(spots[$0.index].x - origin.x) <= 22 && abs(spots[$0.index].y - origin.y) <= 30
+            abs(spots[$0.index].x - origin.x) <= 20 && abs(spots[$0.index].y - origin.y) <= 24
         }
         let xs = cluster.map { spots[$0.index].x }
         let ys = cluster.map { spots[$0.index].y }
-        // 배지가 38px이고 아래에 이름이 붙으므로 점만 감싸면 토큰이 밖으로 삐져나온다.
-        let padX = 9.0, padY = 11.0
+        // 위아래 여백이 다르다. 좌표는 배지의 **중심**인데 이름과 점수가 배지 아래에
+        // 붙어 있고, 이 사각형의 라벨도 아래쪽에 놓인다. 위아래를 같게 주면 라벨이
+        // 선수 이름 위에 겹쳐 찍힌다.
+        let padX = 9.0, padTop = 11.0, padBottom = 21.0
         let x0 = max(1, (xs.min() ?? origin.x) - padX)
-        let y0 = max(1, (ys.min() ?? origin.y) - padY)
+        let y0 = max(1, (ys.min() ?? origin.y) - padTop)
         let x1 = min(99, (xs.max() ?? origin.x) + padX)
-        let y1 = min(99, (ys.max() ?? origin.y) + padY)
+        let y1 = min(99, (ys.max() ?? origin.y) + padBottom)
 
         let where_ = seed.slot.position(in: phase).koreanName
         let label = seed.player == nil
-            ? "\(where_) — 볼 사람 없음"
-            : String(format: "%@ — %.1f, 이 형태에서 가장 낮음", where_, seed.score(in: phase) ?? 0)
+            ? "\(where_) — 배정 없음"
+            : String(format: "%@ — %.1f, 라인 최저", where_, seed.score(in: phase) ?? 0)
         return WeakZone(x: x0, y: y0, width: x1 - x0, height: y1 - y0, label: label)
     }
 

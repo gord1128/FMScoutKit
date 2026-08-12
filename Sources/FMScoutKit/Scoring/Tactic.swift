@@ -149,7 +149,7 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
         var total = [Position: Int]()
         for s in slots { total[s.position(in: phase), default: 0] += 1 }
         var used = [Position: Int]()
-        return slots.map { slot in
+        let placed = slots.map { slot -> Spot in
             let p = slot.position(in: phase)
             var base = Spot.standard(for: p)
             // 같은 포지션이 둘 이상이면 한 점에 포개진다. 세로로 펼쳐 준다.
@@ -162,6 +162,35 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
             if phase == .outOfPossession { base = base.pulledBack(isKeeper: p == .gk) }
             return base.clamped
         }
+        return Tactic.spread(placed)
+    }
+
+    /// 서로 다른 포지션끼리도 겹칠 수 있다. 수비형 미드와 중앙 미드는 표에서 가로로
+    /// 12만큼 떨어져 있는데, 수비 국면에서 골문 쪽으로 당기면 그 간격이 7로 줄어든다.
+    /// 배지는 38px이라 그 정도면 안 닿지만 **이름표가 배지보다 훨씬 넓어서** 두 이름이
+    /// 서로를 지운다. 그래서 가까운 짝을 세로로 벌린다.
+    ///
+    /// 사용자가 직접 옮긴 자리에는 하지 않는다 — 겹치게 두겠다는 것도 선택이다.
+    private static func spread(_ spots: [Spot]) -> [Spot] {
+        let minX = 13.0, minY = 12.0
+        var out = spots
+        for _ in 0..<4 {
+            var moved = false
+            for i in out.indices {
+                for j in out.indices where j > i {
+                    let dx = abs(out[i].x - out[j].x)
+                    let dy = abs(out[i].y - out[j].y)
+                    guard dx < minX, dy < minY else { continue }
+                    let push = (minY - dy) / 2 + 0.5
+                    let (up, down) = out[i].y <= out[j].y ? (i, j) : (j, i)
+                    out[up] = Spot(x: out[up].x, y: out[up].y - push).clamped
+                    out[down] = Spot(x: out[down].x, y: out[down].y + push).clamped
+                    moved = true
+                }
+            }
+            if !moved { break }
+        }
+        return out
     }
 
     /// 이 국면의 형태 이름 — `4-2-3-1` 처럼.
@@ -225,6 +254,23 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
+    /// 좌표를 붙이기 전에 저장된 전술을 위한 이사.
+    ///
+    /// 그 시절 저장본에는 자리가 없어서 포지션 표로 그려진다. 그러면 4-2-3-1의 수비형
+    /// 미드와 중앙 미드가 한 줄에 서고, 수비 국면에서 골문 쪽으로 당겨지며 서로의 이름을
+    /// 가린다. 이름도 자리도 프리셋 그대로면 프리셋의 형태를 가져다 쓴다 —
+    /// **한 번이라도 옮긴 전술은 건드리지 않는다.**
+    mutating func adoptPresetLayoutIfUnplaced() {
+        guard slots.allSatisfy({ $0.spot == nil && $0.oopSpot == nil }),
+              let seed = Tactic.preset(name), seed.slots.count == slots.count,
+              zip(seed.slots, slots).allSatisfy({ $0.position == $1.position })
+        else { return }
+        for i in slots.indices {
+            slots[i].spot = seed.slots[i].spot
+            slots[i].oopSpot = seed.slots[i].oopSpot
+        }
+    }
+
     /// 좌표를 옮긴 자리가 하나라도 있는가 — "형태 초기화"를 보여 줄지 정할 때 쓴다.
     public func hasMovedSlots(in phase: Role.Phase? = nil) -> Bool {
         let seed = Tactic.preset(name)?.slots
@@ -238,6 +284,16 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
             case .outOfPossession: return outPos
             case nil: return inPos || outPos
             }
+        }
+    }
+
+    /// 평가에 실제로 관여하는 부분.
+    ///
+    /// 피치 좌표는 형태를 눈으로 보기 위한 것이지 점수에 들어가지 않는다. 토큰을 끄는
+    /// 동안 스쿼드 전체를 다시 재지 않으려면 그 둘을 구분할 수 있어야 한다.
+    public var scoringKey: [String] {
+        slots.map {
+            "\($0.position.rawValue)|\($0.roleID)|\($0.oopPosition?.rawValue ?? -1)|\($0.oopRoleID ?? "")"
         }
     }
 
@@ -278,9 +334,12 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
     private static func withDefensiveShape(_ tactic: Tactic) -> Tactic {
         var t = tactic
         let attack = t.layout(in: .inPossession)
-        for i in t.slots.indices {
-            t.slots[i].oopSpot = attack[i].pulledBack(isKeeper: t.slots[i].position == .gk)
-        }
+        // 당기면 가로 간격도 같이 줄어든다. 센터백과 수비형 미드는 공격 형태에서 16만큼
+        // 떨어져 있지만 내려서면 9.6이 되고, 그 정도면 두 이름표가 겹친다.
+        let defence = spread(zip(t.slots, attack).map { slot, spot in
+            spot.pulledBack(isKeeper: slot.position == .gk)
+        })
+        for i in t.slots.indices { t.slots[i].oopSpot = defence[i] }
         return t
     }
 
@@ -360,8 +419,10 @@ public struct TacticStore: Sendable {
     /// 저장된 전술. 없으면 `nil` — **기본 전술을 지어내지 않는다.**
     /// 사용자가 4-2-3-1을 쓰지 않는데 그렇게 가정하면 모든 판정이 조용히 틀어진다.
     public func load() -> Tactic? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(Tactic.self, from: data)
+        guard let data = try? Data(contentsOf: url),
+              var tactic = try? JSONDecoder().decode(Tactic.self, from: data) else { return nil }
+        tactic.adoptPresetLayoutIfUnplaced()
+        return tactic
     }
 
     public func save(_ tactic: Tactic?) throws {

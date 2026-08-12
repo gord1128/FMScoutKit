@@ -42,7 +42,9 @@ struct TacticLayoutTests {
         let attack = t.layout(in: .inPossession)
         let defend = t.layout(in: .outOfPossession)
         for i in t.slots.indices {
-            #expect(defend[i].y == attack[i].y)
+            // 자기 쪽에 남는다. 겹치지 않으려고 세로로 조금 벌리기는 하지만, 왼쪽 선수가
+            // 오른쪽으로 건너가지는 않는다.
+            #expect(abs(defend[i].y - attack[i].y) <= 8)
             if t.slots[i].position != .gk {
                 #expect(defend[i].x < attack[i].x)
             }
@@ -66,6 +68,51 @@ struct TacticLayoutTests {
         #expect(Set(ys).count == 3)
         #expect(ys == ys.sorted())
         #expect(Set(spots[1...3].map(\.x)).count == 1)   // 같은 줄에 선다
+    }
+
+    /// 이름표는 배지보다 훨씬 넓다. 배지 둘이 안 닿아도 이름 둘은 서로를 지운다.
+    ///
+    /// 특히 수비 국면이 위험하다. 자리를 골문 쪽으로 당기면 가로 간격까지 같이 줄어들어서,
+    /// 공격 형태에서 멀쩡히 떨어져 있던 센터백과 수비형 미드가 붙어 버린다.
+    @Test("어떤 형태에서도 두 자리가 겹치지 않는다")
+    func layoutsNeverOverlap() {
+        func check(_ t: Tactic, _ what: String) {
+            for phase in Role.Phase.allCases {
+                let spots = t.layout(in: phase)
+                for i in spots.indices {
+                    for j in spots.indices where j > i {
+                        let close = abs(spots[i].x - spots[j].x) < 13
+                            && abs(spots[i].y - spots[j].y) < 12
+                        #expect(!close, "\(what) \(phase) 에서 \(i)번과 \(j)번이 겹친다")
+                    }
+                }
+            }
+        }
+        // 좌표를 들고 있는 프리셋 그대로.
+        for preset in Tactic.presets { check(preset, preset.name) }
+        // 좌표가 없어 표에서 만들어 낼 때도.
+        for preset in Tactic.presets {
+            var bare = preset
+            for i in bare.slots.indices { bare.slots[i].spot = nil; bare.slots[i].oopSpot = nil }
+            check(bare, "\(preset.name)(좌표 없음)")
+        }
+    }
+
+    /// 좌표를 붙이기 전에 저장한 전술이 표 배치로 그려지면 형태가 프리셋과 달라진다.
+    @Test("좌표 없던 저장본은 이름이 같은 프리셋의 형태를 물려받는다")
+    func oldSavesAdoptThePresetShape() {
+        var old = Tactic(name: "4-2-3-1", slots: Tactic.preset("4-2-3-1")!.slots.map {
+            var s = $0; s.spot = nil; s.oopSpot = nil; return s
+        })
+        old.adoptPresetLayoutIfUnplaced()
+        #expect(old.layout(in: .inPossession) == Tactic.preset("4-2-3-1")!.layout(in: .inPossession))
+
+        // 한 번이라도 옮긴 전술은 건드리지 않는다.
+        var moved = old
+        moved.slots[0].spot = Tactic.Spot(x: 50, y: 50)
+        var check = moved
+        check.adoptPresetLayoutIfUnplaced()
+        #expect(check.slots[0].spot == Tactic.Spot(x: 50, y: 50))
     }
 
     @Test("형태 초기화는 프리셋 자리로 돌아가고 역할은 건드리지 않는다")
@@ -185,6 +232,6 @@ struct StartingXITests {
         let zone = try! #require(xi.weakZone(in: .inPossession))
         #expect(zone.width < 60)
         #expect(zone.height < 80)
-        #expect(zone.label.contains("볼 사람 없음"))
+        #expect(zone.label.contains("배정 없음"))
     }
 }
