@@ -147,6 +147,7 @@ func makePlayer(
     contractExpiry: UInt32 = 0x07ED_00B5,
     teamKind: TeamKind? = .firstTeam,
     squadListConfirmed: Bool? = nil,
+    transferStatus: TransferStatus = .none,
     rawAttributeValue: Int = 50,
     attributeOverrides: [Attribute: Int] = [:],
     positionRatings: [Int] = [Int](repeating: 1, count: 15)
@@ -164,6 +165,7 @@ func makePlayer(
         clubReputation: clubReputation, parentClub: parentClub, teamID: teamID, teamKind: teamKind, squadListConfirmed: squadListConfirmed,
         weeklyWage: weeklyWage,
         contractExpiry: FMDate(packed: contractExpiry), squadNumber: squadNumber,
+        transferStatus: transferStatus,
         rawAttributes: attrs, positionRatings: positionRatings,
         personalityValues: [Int](repeating: 12, count: 8)
     )

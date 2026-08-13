@@ -86,12 +86,15 @@ public extension Snapshot {
     ///   - minimumImprovement: 우리 최고보다 이만큼은 나아야 후보다. 0이면 더 나은 전부.
     ///   - maxWorldReputation: 세계 명성 상한. 넘겨 주면 **이름값이 그보다 큰 선수를 뺀다** —
     ///     "내가 모르는 선수를 찾아 달라"는 요구는 점수만으로는 절대 답이 안 나오기 때문이다.
+    ///   - listedOnly: 보유 구단이 **이적·임대 명단에 올려 둔** 선수만. 소문이 아니라 구단이
+    ///     스스로 건 딱지라, 여기 걸린 선수는 값이 내려가 있고 대화가 시작돼 있다.
     func candidates(for position: Position,
                     limit: Int = 5,
                     allowBiggerClubs: Bool = false,
                     minimumImprovement: Double = 0,
                     maxWorldReputation: Int? = nil,
-                    includeFuture: Bool = false) -> [TransferPlan.Target] {
+                    includeFuture: Bool = false,
+                    listedOnly: Bool = false) -> [TransferPlan.Target] {
         let role = Role.primary(for: position)
         let reputation = squad.first?.clubReputation ?? 0
         let ourBest = squad
@@ -122,6 +125,7 @@ public extension Snapshot {
                     && p.familiarity(position).isPlayable
                     && (allowBiggerClubs || p.clubReputation <= reputation)
                     && (maxWorldReputation.map { p.worldReputation <= $0 } ?? true)
+                    && (!listedOnly || p.transferStatus != .none)
             }
             .map { p -> (Player, Double) in (p, p.rating(for: role).score) }
             .filter { pair in

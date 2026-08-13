@@ -324,6 +324,7 @@ extension Player {
             weeklyWage: r.wage == .max ? 0 : Int(r.wage),
             contractExpiry: FMDate(packed: r.exp),
             squadNumber: (r.sq == 255 || r.sq < 0) ? nil : r.sq,
+            transferStatus: TransferStatus(flags: r.cflag),
             rawAttributes: r.at,
             positionRatings: r.po,
             personalityValues: r.pers

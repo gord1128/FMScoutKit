@@ -7,6 +7,30 @@ import Foundation
 /// `potentialAbility` stays `internal`: the scoring engine inside this module can weigh it,
 /// and the app — a separate module — cannot render it even by accident. Everything the user
 /// reads is derived from it, never the number itself.
+/// 구단이 선수를 내놓았는지. FM이 계약에 적어 두는 표시다.
+///
+/// **다른 구단의 관심이나 접촉이 아니다.** 그런 정보는 덤프에 없다 — 이것은 보유 구단이
+/// 스스로 "팔겠다 / 빌려주겠다"고 걸어 둔 딱지라, 소문보다 확실하고 협상에 바로 쓰인다.
+public enum TransferStatus: Int, Sendable, CaseIterable {
+    case none = 0
+    case transferListed = 1
+    case loanListed = 2
+
+    /// 덤프의 `cflag`에서 읽는다. **아래 두 비트만 본다** — 0x40 자리에 뜻을 모르는 비트가
+    /// 하나 더 있고(이 세이브에서 11,904명), 그것까지 함께 읽으면 상태가 엉뚱해진다.
+    public init(flags: Int) {
+        self = TransferStatus(rawValue: flags & 0b11) ?? .none
+    }
+
+    public var koreanName: String? {
+        switch self {
+        case .none: nil
+        case .transferListed: "이적 명단"
+        case .loanListed: "임대 명단"
+        }
+    }
+}
+
 public struct Player: Identifiable, Sendable {
     public let id: UInt32                 // FM's unique person ID
     public let firstName: String
@@ -49,6 +73,8 @@ public struct Player: Identifiable, Sendable {
     public let weeklyWage: Int            // GBP
     public let contractExpiry: FMDate?
     public let squadNumber: Int?          // nil when unregistered (FM stores 255)
+    /// 구단이 이 선수를 내놓았는가. 소문이 아니라 **구단이 실제로 올려 둔 표시**다.
+    public let transferStatus: TransferStatus
 
     /// Raw 1...100 values, indexed by ``Attribute``/``HiddenAttribute``/``Foot`` raw values.
     public let rawAttributes: [Int]

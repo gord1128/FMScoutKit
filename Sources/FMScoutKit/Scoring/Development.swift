@@ -195,6 +195,7 @@ public extension Player {
             teamID: teamID,
             teamKind: teamKind, squadListConfirmed: squadListConfirmed,
             weeklyWage: weeklyWage, contractExpiry: contractExpiry, squadNumber: squadNumber,
+            transferStatus: transferStatus,
             rawAttributes: attrs, positionRatings: positionRatings,
             personalityValues: personalityValues)
     }
