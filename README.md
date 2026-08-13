@@ -95,4 +95,4 @@ swift test
 
 MIT([`LICENSE`](LICENSE)). 옮겨 온 남의 소스는 없다.
 
-역할표와 속성 가중치는 게임과 FM-Arena 실측에서 온 데이터다. 사실을 모은 것이지 이 패키지가 쓴 코드가 아니다.
+`Tools/fm26_roles.csv`는 예외다. FM26의 역할표를 옮겨 적은 것이라 저작권이 Sports Interactive에 있다. 속성 가중치의 근거인 FM-Arena 실측도 남이 잰 값이다. 둘 다 사실을 모은 것이지 이 패키지가 쓴 코드가 아니다.
