@@ -264,3 +264,172 @@ struct GuideValueSentinelTests {
         #expect(try load(dump(gv: 47_716_667)).guideValue == 47_716_667)
     }
 }
+
+/// 관심 선수 목록을 지우는 규칙.
+///
+/// 규칙이 화면에 있으면 시험할 데가 없어서 여기 둔다 — 앱에는 테스트 타깃이 없다.
+@Suite("관심 선수 목록 삭제")
+struct ShortlistDeletionTests {
+    private func lists(_ names: String...) -> [Shortlist] {
+        names.map { Shortlist(name: $0, entries: [Shortlist.Entry(playerID: 1)]) }
+    }
+
+    /// `ShortlistStore.load()`가 목록이 없으면 기본 목록을 만들어 돌려준다. 마지막 하나를
+    /// 지울 수 있게 두면, 목록은 그대로 서 있는데 담아 둔 선수만 사라진다.
+    @Test("마지막 하나는 지워지지 않는다")
+    func keepsTheLastOne() {
+        let one = lists("관심 선수")
+        #expect(!one.canDeleteShortlist)
+        let after = one.removingShortlist(one[0].id, active: one[0].id)
+        #expect(after.lists.count == 1)
+        #expect(after.active == one[0].id)
+        // 저장소가 세우는 불변식과 같은 말이어야 한다.
+        #expect(!ShortlistStore(url: URL(fileURLWithPath: "/dev/null/없음")).load().isEmpty)
+    }
+
+    @Test("보고 있던 목록을 지우면 그 자리를 메운 목록으로 옮겨 간다")
+    func movesToTheReplacement() {
+        let l = lists("가", "나", "다")
+        let after = l.removingShortlist(l[0].id, active: l[0].id)
+        #expect(after.lists.map(\.name) == ["나", "다"])
+        #expect(after.active == l[1].id)          // 첫 자리를 메운 '나'
+    }
+
+    @Test("마지막 자리를 지우면 그 앞으로 옮겨 간다")
+    func movesBackFromTheEnd() {
+        let l = lists("가", "나", "다")
+        let after = l.removingShortlist(l[2].id, active: l[2].id)
+        #expect(after.lists.map(\.name) == ["가", "나"])
+        #expect(after.active == l[1].id)
+    }
+
+    @Test("보고 있지 않던 목록을 지우면 보던 자리는 그대로다")
+    func leavesTheSelectionAlone() {
+        let l = lists("가", "나", "다")
+        let after = l.removingShortlist(l[1].id, active: l[0].id)
+        #expect(after.lists.map(\.name) == ["가", "다"])
+        #expect(after.active == l[0].id)
+    }
+
+    @Test("없는 목록을 지우라고 하면 아무 일도 없다")
+    func ignoresUnknown() {
+        let l = lists("가", "나")
+        let after = l.removingShortlist(UUID(), active: l[0].id)
+        #expect(after.lists.count == 2)
+        #expect(after.active == l[0].id)
+    }
+}
+
+/// 지운 뒤 저장까지 도는지. 규칙만 맞고 저장이 빠지면, 앱을 껐다 켤 때 지운 목록이
+/// 되살아난다 — 화면에서는 지워진 것처럼 보이므로 알아채기까지 오래 걸린다.
+@Suite("관심 선수 목록 저장")
+struct ShortlistStoreRoundTripTests {
+    /// **실제 사용자 파일은 건드리지 않는다.** 늘 새 임시 폴더에 쓴다.
+    private func temporaryStore() -> ShortlistStore {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("fmscout-test-\(UUID().uuidString)")
+        return ShortlistStore(url: dir.appendingPathComponent("shortlists.json"))
+    }
+
+    @Test("지우고 저장하면 다시 읽어도 지워져 있다")
+    func deletionSurvivesAReload() throws {
+        let store = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: store.url.deletingLastPathComponent()) }
+
+        let kept = Shortlist(name: "지키는 목록")
+        let doomed = Shortlist(name: "지울 목록", entries: [Shortlist.Entry(playerID: 7)])
+        try store.save([kept, doomed])
+        #expect(store.load().count == 2)
+
+        let after = store.load().removingShortlist(doomed.id, active: doomed.id)
+        try store.save(after.lists)
+
+        let reloaded = store.load()
+        #expect(reloaded.map(\.name) == ["지키는 목록"])
+        #expect(after.active == kept.id)
+    }
+
+    @Test("빈 배열을 저장해도 다음에 열면 목록 하나는 있다")
+    func neverLoadsNothing() throws {
+        let store = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: store.url.deletingLastPathComponent()) }
+        try store.save([])
+        #expect(store.load().count == 1)
+        #expect(!store.load().canDeleteShortlist)
+    }
+}
+
+/// 목록이 여럿일 때 선수를 담고 빼는 규칙.
+@Suite("관심 선수 담기")
+struct ShortlistMembershipTests {
+    private func two() -> [Shortlist] {
+        [Shortlist(name: "왼발 윙어"), Shortlist(name: "계약 만료 노림")]
+    }
+
+    /// 이름이 목록을 가리키는 유일한 표시다. 같은 이름이 둘이면, 담을 목록을 고르는
+    /// 메뉴에서 어느 쪽을 누르는 것인지 알 수 없다.
+    @Test("목록 이름은 겹치지 않는다")
+    func namesNeverCollide() {
+        var l = [Shortlist]()
+        #expect(l.uniqueShortlistName("") == "새 목록")
+        l.append(Shortlist(name: "새 목록"))
+        #expect(l.uniqueShortlistName("") == "새 목록 2")
+        l.append(Shortlist(name: "새 목록 2"))
+        #expect(l.uniqueShortlistName("") == "새 목록 3")
+        #expect(l.uniqueShortlistName("왼발 윙어") == "왼발 윙어")
+        #expect(l.uniqueShortlistName("  새 목록  ") == "새 목록 3")   // 앞뒤 공백은 이름이 아니다
+    }
+
+    @Test("찍은 목록에만 담긴다")
+    func addsToTheNamedListOnly() {
+        let l = two()
+        let after = l.togglingShortlist(7, in: l[1].id)
+        #expect(after[0].entries.isEmpty)
+        #expect(after[1].entries.map(\.playerID) == [7])
+        #expect(after.containing(7).map(\.name) == ["계약 만료 노림"])
+    }
+
+    /// 옮기는 것이 아니라 담는 것이다. 한 선수가 두 목록에 있는 것은 모순이 아니다.
+    @Test("한 선수가 여러 목록에 담길 수 있다")
+    func belongsToMany() {
+        var l = two()
+        l = l.togglingShortlist(7, in: l[0].id)
+        l = l.togglingShortlist(7, in: l[1].id)
+        #expect(l.containing(7).count == 2)
+    }
+
+    @Test("다시 누르면 그 목록에서만 빠진다")
+    func removesFromOneOnly() {
+        var l = two()
+        l = l.togglingShortlist(7, in: l[0].id)
+        l = l.togglingShortlist(7, in: l[1].id)
+        l = l.togglingShortlist(7, in: l[0].id)
+        #expect(l.containing(7).map(\.name) == ["계약 만료 노림"])
+    }
+
+    /// 같은 선수가 한 목록에 두 줄로 서면 개수도 이적 가치 합계도 두 번 세어진다.
+    @Test("같은 선수가 한 목록에 두 번 담기지 않는다")
+    func neverDuplicates() {
+        var l = [Shortlist(name: "하나", entries: [Shortlist.Entry(playerID: 7)])]
+        l = l.togglingShortlist(7, in: l[0].id)   // 빠지고
+        l = l.togglingShortlist(7, in: l[0].id)   // 다시 담기고
+        #expect(l[0].entries.count == 1)
+    }
+
+    @Test("없는 목록을 찍으면 아무 일도 없다")
+    func ignoresUnknownList() {
+        let l = two()
+        #expect(l.togglingShortlist(7, in: UUID()).allSatisfy { $0.entries.isEmpty })
+    }
+
+    /// 목록을 지우면 거기 담겼던 선수는 함께 사라지지만, 다른 목록에 있던 것은 남는다.
+    /// 확인창이 사용자에게 약속하는 내용이다.
+    @Test("목록을 지워도 다른 목록에 담긴 것은 남는다")
+    func deletingKeepsTheOtherCopy() {
+        var l = two()
+        l = l.togglingShortlist(7, in: l[0].id)
+        l = l.togglingShortlist(7, in: l[1].id)
+        let after = l.removingShortlist(l[0].id, active: l[0].id)
+        #expect(after.lists.containing(7).map(\.name) == ["계약 만료 노림"])
+    }
+}
