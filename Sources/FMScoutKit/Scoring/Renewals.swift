@@ -65,6 +65,11 @@ public struct Renewals: Sendable {
 
     /// - Parameter within: 몇 개월 안에 만료되는 계약까지 볼 것인가. 두 해를 기본으로 두는
     ///   이유는, 한 해가 남았을 때는 이미 협상력이 상당히 사라진 뒤이기 때문이다.
+    /// 이미 정해진 항목들로 바로 만든다. 브리핑 문장이 옳은지 시험하려면 계약이 몇 달
+    /// 남은 선수를 손으로 세울 수 있어야 하는데, 스냅샷을 통째로 지어내는 것은 그 시험이
+    /// 재려는 것과 상관없는 일이다.
+    init(items: [Item]) { self.items = items }
+
     public init(snapshot: Snapshot, plan: TransferPlan, within months: Int = 24) {
         let curves = snapshot.curves
         let growth = curves.growth, aging = curves.aging, careers = curves.careers
