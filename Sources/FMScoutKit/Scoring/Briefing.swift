@@ -137,7 +137,7 @@ public struct Briefing: Sendable {
     private static func changeSentence(_ c: SnapshotDiff.Change,
                                        since: FMDate, up: Bool) -> String {
         let arrow = up ? "↗" : "↘"
-        return "\(c.player.displayName), \(since) 보관본 이후 "
+        return "\(c.player.displayName), \(since) 스냅샷 이후 "
             + "\(c.role.koreanName) 적합도 "
             + String(format: "%.1f → %.1f", c.before, c.after) + " \(arrow)."
     }

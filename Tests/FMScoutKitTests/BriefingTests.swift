@@ -90,10 +90,10 @@ struct BriefingTests {
         #expect(!Briefing(diff: Self.diff(delta: 2.5)).items.isEmpty)
     }
 
-    @Test("변화는 보관본을 축으로 말한다")
+    @Test("변화는 스냅샷을 축으로 말한다")
     func speaksInSnapshots() {
         let text = Briefing(diff: Self.diff(delta: 2.5)).items.first!.text
-        #expect(text.contains("보관본 이후"))
+        #expect(text.contains("스냅샷 이후"))
         #expect(text.contains("58.0 → 60.5"))
     }
 
