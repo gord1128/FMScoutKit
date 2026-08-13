@@ -223,8 +223,13 @@ public enum DumpError: Error, CustomStringConvertible {
 
 /// Reads the JSON FMProbe writes.
 public enum DumpLoader {
+    /// 새 자리를 먼저 보고, 없으면 옛 자리를 본다. 둘 다 없으면 새 자리를 돌려준다 —
+    /// 없다는 에러에 적히는 경로가 앞으로 쓸 자리여야 한다.
     public static var defaultURL: URL {
-        URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("fmdump.json")
+        let fm = FileManager.default
+        if fm.fileExists(atPath: ProbeFiles.dump.path) { return ProbeFiles.dump }
+        if fm.fileExists(atPath: ProbeFiles.legacyDump.path) { return ProbeFiles.legacyDump }
+        return ProbeFiles.dump
     }
 
     public static func load(from url: URL = defaultURL) throws -> Snapshot {

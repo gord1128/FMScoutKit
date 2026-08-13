@@ -3,9 +3,12 @@
 Football Manager 26 세이브 덤프를 읽어 역할 적합도·성장·노화·등록 규정을 계산하는 Swift 패키지. [FMScout](https://github.com/gord1128/FMScout) 앱이 쓰는 규칙 엔진이고, 딸린 CLI로 앱 없이도 돌릴 수 있다.
 
 ```text
-$ fmscout ~/fmdump.json --as Juventus
-스냅샷 보관 2025-07-12 · 41MB · 총 3개
-...
+$ fmscout --as Juventus
+
+  Juventus  ·  이탈리아 세리에 A
+  감독 (가정)   ·   2025-07-12   ·   1군 24명   ·   DB 68,132명
+  스냅샷 2025-07-12 갱신 · 10MB · 총 1개
+  …
 ```
 
 ## 무엇이 들어 있나
@@ -26,7 +29,7 @@ $ fmscout ~/fmdump.json --as Juventus
 | --- | --- |
 | Swift | 6.0 |
 | 플랫폼 | macOS 15 이상 |
-| 입력 | FMProbe가 만든 `~/fmdump.json` |
+| 입력 | FMProbe가 만든 `fmdump.json` (아래 경로) |
 
 `fmadvisor-spike`가 쓰는 온디바이스 모델은 macOS 26 이상에서만 있다. 그 아래에서는 해당 실행 파일만 못 쓰고 라이브러리와 `fmscout`은 그대로 돈다.
 
@@ -41,7 +44,7 @@ $ fmscout ~/fmdump.json --as Juventus
 ```swift
 import FMScoutKit
 
-let snapshot = try DumpLoader.load()          // 기본값은 ~/fmdump.json
+let snapshot = try DumpLoader.load()          // 기본값은 probe/fmdump.json
 for player in snapshot.squad {
     guard let best = player.bestRole() else { continue }
     print(player.displayName, best.role.koreanName, best.score)
@@ -52,12 +55,12 @@ CLI는 덤프를 읽어 스쿼드를 출력하고, 지나간 인게임 날짜를
 
 ```bash
 swift build -c release
-.build/release/fmscout ~/fmdump.json --as Juventus
+.build/release/fmscout --as Juventus
 ```
 
 | 인자 | 하는 일 |
 | --- | --- |
-| `<경로>` | 읽을 덤프. 생략하면 `~/fmdump.json` |
+| `<경로>` | 읽을 덤프. 생략하면 `~/Library/Application Support/FMScoutKit/probe/fmdump.json` |
 | `--as <클럽>` | 이 클럽의 매니저인 것처럼 본다 |
 | `--find <이름>` | 선수를 이름으로 찾는다 |
 | `--ask <질문>` | 조언자에게 묻는다. API 키가 필요하다 |

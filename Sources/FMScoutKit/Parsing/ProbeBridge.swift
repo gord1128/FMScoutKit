@@ -19,10 +19,11 @@ public struct ProbeBridge: Sendable {
     /// 패치가 생기면 프로브에 인자 없는 `dump` 를 넣고 이 상수를 지울 것.
     public static let playerListRVA = "0x5548828"
 
-    public init(home: URL = URL(fileURLWithPath: NSHomeDirectory())) {
-        commandURL = home.appendingPathComponent("fmprobe.cmd")
-        logURL = home.appendingPathComponent("fmprobe.log")
-        dumpURL = home.appendingPathComponent("fmdump.json")
+    public init(directory: URL = ProbeFiles.directory) {
+        commandURL = directory.appendingPathComponent("fmprobe.cmd")
+        logURL = directory.appendingPathComponent("fmprobe.log")
+        dumpURL = directory.appendingPathComponent("fmdump.json")
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
     public enum Failure: Error, CustomStringConvertible {
@@ -82,5 +83,35 @@ public struct ProbeBridge: Sendable {
 
     private func modified(_ url: URL) -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+}
+
+
+/// 프로브와 앱이 파일로 주고받는 자리.
+///
+/// 예전에는 홈 최상단이었다(`~/fmdump.json` 등). 프로브는 게임 프로세스 **안에서** 돌고
+/// 앱과 CLI는 밖에서 도는데, 셋이 설정 없이 합의할 수 있는 경로가 홈뿐이라 거기서 시작했다.
+/// 배포하는 앱이 남의 홈에 파일 넷을 떨어뜨리는 것은 다른 문제라 옮겼다.
+///
+/// **스냅샷·관심 목록과 같은 폴더 아래 두되 하위 폴더로 가른다.** 이쪽은 전부 다시 만들 수
+/// 있는 것이라 백업에서 통째로 빼도 되지만, 사용자 데이터는 빼면 안 된다. 폴더가 갈려 있으면
+/// 폴더 하나만 제외하면 되고, 안의 파일이 지워졌다 생겨도 제외가 유지된다 —
+/// 파일 단위 제외는 파일이 새로 만들어지는 순간 조용히 풀린다.
+public enum ProbeFiles {
+
+    public static var directory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory,
+                                            in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory())
+                .appendingPathComponent("Library/Application Support")
+        return base.appendingPathComponent("FMScoutKit/probe", isDirectory: true)
+    }
+
+    public static var dump: URL { directory.appendingPathComponent("fmdump.json") }
+
+    /// 옛 자리. **읽을 때만 본다.** 앱을 먼저 갱신하고 프로브를 나중에 갈면 그 사이에
+    /// 새 자리에는 아무것도 없는데, 그때 이미 읽어 둔 덤프를 못 읽게 되면 안 된다.
+    public static var legacyDump: URL {
+        URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("fmdump.json")
     }
 }
