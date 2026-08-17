@@ -117,6 +117,21 @@ public struct Player: Identifiable, Sendable {
 
     public var isGoalkeeper: Bool { familiarity(.gk).isPlayable }
 
+    // ── 어느 풀에 드는 선수인가 ───────────────────────────────────────────────
+
+    /// 1군에 등록된 선수. 벤치마크와 영입 후보의 **기본 경계**다.
+    ///
+    /// 두 조건이 서로 다른 것을 잡는다. 팀 유형은 아래 팀 자체를 걷어내고, 등번호는 1군
+    /// 안에서 등록되지 않은 선수를 걷어낸다. 여섯 군데에 같은 두 줄이 흩어져 있던 것을
+    /// 이름 하나로 모았다 — 경계를 옮길 때 한 군데만 고쳐서는 안 되기 때문이다.
+    public var isSeniorRegistered: Bool { squadNumber != nil && teamKind?.isFirstTeam != false }
+
+    /// 구단의 아래 팀 선수 — 리저브와 나이대 팀. 등번호는 대개 없다(우리 33명 중 28명).
+    ///
+    /// 팀 유형을 못 읽은 덤프(FMProbe 1.17 이전)는 `false`다. 모르는 것을 유스로 넣으면
+    /// 1군 선수가 유스 목록에 섞인다.
+    public var isAcademy: Bool { teamKind.map { !$0.isFirstTeam } ?? false }
+
     // ── identity ────────────────────────────────────────────────────────────
 
     /// What to call the player: FM's common name when it has one, otherwise first + last.
@@ -165,6 +180,10 @@ public enum TeamKind: Sendable, Hashable {
     }
 
     public var isFirstTeam: Bool { self == .firstTeam }
+
+    /// 나이대 팀인지. **`raw`는 U-나이가 아니다** — 이 세이브에서 10은 중위 20세, 11과 12는
+    /// 17세, 18은 19세다. 숫자로 "U21"·"U18"을 지어내면 틀린다. 팀 이름은 덤프에 없다.
+    public var isAgeGroup: Bool { if case .youth = self { true } else { false } }
 
     public var koreanName: String {
         switch self {

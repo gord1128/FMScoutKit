@@ -88,19 +88,29 @@ public extension Snapshot {
     ///     "내가 모르는 선수를 찾아 달라"는 요구는 점수만으로는 절대 답이 안 나오기 때문이다.
     ///   - listedOnly: 보유 구단이 **이적·임대 명단에 올려 둔** 선수만. 소문이 아니라 구단이
     ///     스스로 건 딱지라, 여기 걸린 선수는 값이 내려가 있고 대화가 시작돼 있다.
+    ///   - bar: 후보로 남기는 기준선. 생략하면 **우리 최고**다. 낮춰 주면 주전을 넘지 못하는
+    ///     선수까지 남고, 그 선수는 `fitness`가 `.depth`로 나온다 — `improvement`는 낮춘
+    ///     기준선이 아니라 **언제나 우리 최고와의 차이**다.
+    ///   - includeYouth: 다른 구단의 리저브·유스까지 본다. 기본은 끔 — 이 풀은 3만 명이고
+    ///     대부분 16~17세라, 켜 두면 모든 자리의 목록이 미성년자로 덮인다.
     func candidates(for position: Position,
                     limit: Int = 5,
                     allowBiggerClubs: Bool = false,
                     minimumImprovement: Double = 0,
                     maxWorldReputation: Int? = nil,
                     includeFuture: Bool = false,
-                    listedOnly: Bool = false) -> [TransferPlan.Target] {
+                    listedOnly: Bool = false,
+                    bar: Double? = nil,
+                    includeYouth: Bool = false) -> [TransferPlan.Target] {
         let role = Role.primary(for: position)
         let reputation = squad.first?.clubReputation ?? 0
         let ourBest = squad
             .filter { $0.familiarity(position).isPlayable }
             .map { $0.rating(for: role).score }
             .max() ?? 0
+        // 남길지 정하는 선과 무엇이라 부를지 정하는 선을 나눈다. 섞으면 기준선을 낮춘 목록에서
+        // 로테이션 감이 "즉시 전력"으로 나온다.
+        let keepAbove = bar ?? ourBest
 
         let ownIDs = Set(players.filter { $0.club == me.club }.map(\.id))
         let shared = curves
@@ -120,8 +130,7 @@ public extension Snapshot {
         return players
             .filter { p in
                 !ownIDs.contains(p.id)
-                    && p.squadNumber != nil
-                    && p.teamKind?.isFirstTeam != false
+                    && (p.isSeniorRegistered || (includeYouth && p.isAcademy))
                     && p.familiarity(position).isPlayable
                     && (allowBiggerClubs || p.clubReputation <= reputation)
                     && (maxWorldReputation.map { p.worldReputation <= $0 } ?? true)
@@ -129,12 +138,12 @@ public extension Snapshot {
             }
             .map { p -> (Player, Double) in (p, p.rating(for: role).score) }
             .filter { pair in
-                if pair.1 >= ourBest + minimumImprovement { return true }
+                if pair.1 >= keepAbove + minimumImprovement { return true }
                 // 지금 못 미쳐도 자라서 넘어설 나이면 일단 남긴다. 진짜 판정은 3년 뒤
                 // 점수를 실제로 내 보고 아래에서 한다 — 6.8만 명에게 성장 곡선을 돌릴 수는 없어서,
                 // 여기서는 넉넉한 창으로 후보만 줄인다.
                 guard includeFuture, let a = self.age(of: pair.0), a <= 23 else { return false }
-                return pair.1 >= ourBest - 8
+                return pair.1 >= keepAbove - 8
             }
             .sorted { $0.1 > $1.1 }
             // 미래까지 보면 낮은 점수가 뒤에 깔리므로 더 넓게 떠서 판정 뒤에 자른다.
@@ -162,12 +171,18 @@ public extension Snapshot {
                 // 예전에는 지금 못 미치면 무조건 `.later`를 달았다. 오늘도 아니고 3년 뒤에도
                 // 아닌 선수까지 "장기 자산"이 되던 셈인데, 그때는 필터가 오늘 점수로 막고 있어
                 // 드러나지 않았다. 미래를 열었으니 여기서 갈라야 한다.
+                //
+                // **판정은 언제나 우리 최고를 기준으로 한다.** 기준선(`bar`)은 누구를 목록에
+                // 남길지만 정한다. 낮춘 기준선으로 찾은 선수를 "즉시 전력"이라 부르면,
+                // 화면에 같은 말이 두 뜻으로 나오게 된다.
                 let fitness: TransferPlan.Fitness
                 switch (nowGood, laterGood) {
                 case (true, true): fitness = .both
                 case (true, false): fitness = .now
                 case (false, true): fitness = .later
-                case (false, false): return nil
+                // 기준선을 낮춰 찾은 자리에서만 남긴다. 낮추지 않았다면 이 선수는 애초에
+                // 답이 아니므로 예전처럼 뺀다.
+                case (false, false): if bar == nil { return nil } else { fitness = .depth }
                 }
                 var useful: Int? = nil
                 for y in 0...6 where scoreIn(y) >= ourBest { useful = y }
@@ -184,5 +199,77 @@ public extension Snapshot {
             }
             .prefix(limit)
             .map { $0 }
+    }
+
+    /// 물어본 자리의 후보를, **빈손으로 끝나지 않게** 찾는다.
+    ///
+    /// ``candidates(for:limit:allowBiggerClubs:minimumImprovement:maxWorldReputation:includeFuture:listedOnly:bar:includeYouth:)``
+    /// 는 "우리 이하 명성 클럽에서, 우리 최고보다 나은 선수"를 찾는다. 그 조건은 **강한 자리에서
+    /// 반드시 아무도 남기지 않는다** — 우리 주전이 리그 98퍼센타일이면 그보다 나은 선수는
+    /// 정의상 우리보다 큰 클럽에 있다. 실측(뉴캐슬, 2026-09-15): 공격형 미드와 오른쪽 수비가
+    /// 그래서 후보 0명이었고, 화면에는 "찾지 못함"만 남았다.
+    ///
+    /// **그건 검색 실패가 아니라 좋은 소식이다.** 그런데도 같은 문장으로 나오면 사용자는 앱이
+    /// 고장 난 줄 안다. 그래서 조건을 한 칸씩 넓히고, **무엇을 넓혔는지 결과에 적어** 돌려준다.
+    ///
+    /// 1. 우리 이하 명성 클럽에서 우리 최고보다 나은 선수 — 지금까지와 같다
+    /// 2. 없으면 우리보다 큰 클럽까지 (살 수 있는지는 값과 예산이 말한다)
+    /// 3. 그래도 없으면 기준선을 **주전 다음**으로 낮춘다 — 강한 자리에 남은 진짜 질문은
+    ///    "주전이 빠지면 누가 뛰나"이고, 그 답은 우리 최고를 넘지 않아도 된다
+    func recommendations(for position: Position, limit: Int = 5,
+                         includeYouth: Bool = false) -> PositionCandidates {
+        let role = Role.primary(for: position)
+        let ours = squadScores(at: position)
+        let reach = { (widened: Bool, lowered: Bool, found: [TransferPlan.Target]) in
+            PositionCandidates(position: position, role: role, targets: found,
+                               ourBest: ours.first, ourDepth: ours.count > 1 ? ours[1] : nil,
+                               widenedToBiggerClubs: widened, loweredToDepth: lowered)
+        }
+
+        let strict = candidates(for: position, limit: limit, includeYouth: includeYouth)
+        if !strict.isEmpty { return reach(false, false, strict) }
+
+        let wider = candidates(for: position, limit: limit,
+                               allowBiggerClubs: true, includeYouth: includeYouth)
+        if !wider.isEmpty { return reach(true, false, wider) }
+
+        // 주전 다음이 곧 기준선이다. 주전밖에 없는 자리(대체자가 아예 없는 자리)에서는
+        // 리그 중간을 쓴다 — 없는 값을 0으로 두면 6.8만 명이 전부 후보가 된다.
+        let fallback = benchmark(role, in: .peers(of: me, reputation: squad.first?.clubReputation ?? 0))
+            .median
+        let bar = ours.count > 1 ? ours[1] : fallback
+        let depth = candidates(for: position, limit: limit, allowBiggerClubs: true,
+                               bar: bar, includeYouth: includeYouth)
+        return reach(true, true, depth)
+    }
+}
+
+/// 한 자리를 찾아본 결과. **무엇을 넓혀서 찾았는지**가 목록과 함께 다녀야 한다.
+///
+/// 목록만 돌려주면 "우리보다 큰 클럽의 즉시 전력"과 "우리 이하 클럽의 로테이션 감"이 화면에서
+/// 같은 다섯 줄로 보인다. 조건이 다르면 읽는 법도 달라야 한다.
+public struct PositionCandidates: Sendable {
+    public let position: Position
+    public let role: Role
+    public let targets: [TransferPlan.Target]
+    /// 이 자리 우리 최고 점수. `nil`이면 이 자리를 볼 수 있는 선수가 스쿼드에 **없다**.
+    public let ourBest: Double?
+    /// 주전 다음 점수. `nil`이면 대체자가 없다 — 강한 자리에서도 이게 곧 위험이다.
+    public let ourDepth: Double?
+    /// 우리보다 명성이 높은 클럽까지 봤는가.
+    public let widenedToBiggerClubs: Bool
+    /// 기준선을 주전 다음으로 낮췄는가. 낮췄다면 목록에 우리 최고를 넘지 않는 선수가 있다.
+    public let loweredToDepth: Bool
+
+    /// 강한 자리인가 — 넓히고 낮추기 전에는 아무도 못 찾았다는 뜻이다.
+    public var isCovered: Bool { widenedToBiggerClubs }
+
+    /// 이 목록을 어떤 조건으로 찾았는지, 사용자가 읽을 한 줄.
+    public var note: String {
+        switch (widenedToBiggerClubs, loweredToDepth) {
+        case (false, _): "우리 이하 명성 클럽에서 지금 우리 최고보다 나은 선수"
+        case (true, false): "우리 이하 명성 클럽에는 없어 더 큰 클럽까지 넓혔습니다"
+        case (true, true): "우리 최고보다 나은 선수는 없습니다 — 주전 다음을 받칠 선수로 찾았습니다"
+        }
     }
 }

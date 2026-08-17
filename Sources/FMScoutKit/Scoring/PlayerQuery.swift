@@ -34,13 +34,20 @@ public struct PlayerQuery: Sendable, Equatable {
     public var onlyLesserKnown = false
     /// 우리 구단 선수는 뺀다.
     public var excludeOwnClub = true
+    /// 리저브·유스 선수까지 찾는다.
+    ///
+    /// 기본이 끔인 이유는 이 풀이 3만 명이고 대부분 열여섯·열일곱 살이라, 켜 두면 어떤 조건을
+    /// 걸어도 목록이 미성년자로 덮이기 때문이다. 그래도 **켤 수 있어야 한다** — 그러지 않으면
+    /// 자기 구단 유망주의 이름조차 앱에서 찾을 수 없다. 유스는 등번호가 없으므로
+    /// (우리 33명 중 28명) 등록 조건도 이 선수들에게는 적용하지 않는다.
+    public var includeYouth = false
 
     public init() {}
 
     public var isEmpty: Bool {
         text.isEmpty && positions.isEmpty && maxAge == nil && minAge == nil
             && maxValue == nil && leagues.isEmpty && !onlyWithGrowth && !onlyRegistrable
-            && !onlyLesserKnown && maxContractMonths == nil
+            && !onlyLesserKnown && maxContractMonths == nil && !includeYouth
     }
 
     /// 사용자에게 보여 줄 조건 토큰. 디자인의 "해석된 조건" 행에 그대로 쓴다.
@@ -57,6 +64,7 @@ public struct PlayerQuery: Sendable, Equatable {
         if onlyWithGrowth { out.append("성장 여지 있음") }
         if onlyRegistrable { out.append("등록 가능") }
         if onlyLesserKnown { out.append("덜 알려진") }
+        if includeYouth { out.append("유스 포함") }
         if let m = maxContractMonths { out.append("계약 \(m)개월 이하") }
         return out
     }
@@ -103,8 +111,9 @@ public extension Snapshot {
         var out = [PlayerHit]()
         for p in players {
             if query.excludeOwnClub && p.club == me.club { continue }
-            if p.squadNumber == nil { continue }
-            if p.teamKind?.isFirstTeam == false { continue }
+            // 1군 등록이 기본 경계다. 유스를 켰을 때만 아래 팀이 들어오고, 그 선수들에게는
+            // 등번호를 묻지 않는다 — 유스가 등번호를 가진 경우가 오히려 드물다.
+            if !(p.isSeniorRegistered || (query.includeYouth && p.isAcademy)) { continue }
             if !query.text.isEmpty && !p.matchesName(query.text) { continue }
             if !query.positions.isEmpty
                 && !query.positions.contains(where: { p.familiarity($0).isPlayable }) { continue }

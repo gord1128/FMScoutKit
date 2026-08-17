@@ -424,6 +424,20 @@ for p in mine {
                    p.now, p.projected, p.growth, p.projectedPercentile))
 }
 
+// ── 아래 팀 ─────────────────────────────────────────────────────────────────
+// 위의 '우리 유망주'는 **1군에 있는** 어린 선수다. 구단의 리저브·유스는 등번호가 없어
+// 스쿼드 어디에도 들어오지 않으므로 따로 낸다 — 이 목록이 없으면 자기 구단 유망주를
+// 확인할 데가 한 곳도 없다.
+for side in snapshot.academySides {
+    print("\n  \(side.label) — \(side.players.count)명")
+    print("  " + String(repeating: "─", count: 82))
+    for p in side.players.prefix(12) {
+        print("  \(pad(p.player.displayName, 22))\(pad(p.age.map { "\($0)세" } ?? "—", 7))"
+              + "\(pad(p.role.koreanName, 22))"
+              + String(format: "%5.1f → %5.1f   ", p.score, p.grown) + p.readiness.koreanName)
+    }
+}
+
 let world = snapshot.prospects(maxAge: 20, minimumProjectedPercentile: 90, limit: 10)
     .filter { $0.player.teamID != snapshot.me.teamID }
 print("\n  영입 후보 유망주 — 20세 이하, \(me.league) 상위 10% 예상")

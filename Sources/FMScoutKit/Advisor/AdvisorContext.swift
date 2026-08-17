@@ -36,14 +36,50 @@ public enum AdvisorContext {
 
         var blocks = [String]()
         for position in positions {
-            let found = snapshot.candidates(for: position, limit: 5)
+            // 조건을 한 칸씩 넓혀 찾는다. 예전에는 첫 조건("우리 이하 명성 클럽에서 우리
+            // 최고보다 나은 선수")에서 비면 그대로 "찾지 못함"이었다 — 그 조건은 **강한
+            // 자리에서 반드시 빈다.** 물어본 사람에게는 앱이 고장 난 것으로 보인다.
+            let search = snapshot.recommendations(for: position, limit: 5)
+            let found = search.targets
             if found.isEmpty {
-                blocks.append("\(position.koreanName): 지금 우리 최고보다 나은 선수를 "
-                    + "(우리 이하 명성 클럽 중에서) 찾지 못함")
+                blocks.append("\(position.koreanName): 우리보다 큰 클럽까지, 기준선을 주전 "
+                    + "다음까지 낮춰서도 이 자리를 볼 수 있는 선수를 찾지 못함")
             } else {
+                var head = "\(position.koreanName) 후보"
+                if search.loweredToDepth {
+                    head += " — 이 자리는 약점이 아니다. 우리 최고보다 나은 선수는 시장에 없어"
+                        + " 주전 다음을 받칠 선수로 찾았다. 아래 '로테이션'은 주전을 바꾸는"
+                        + " 영입이 아니라는 뜻이므로, 업그레이드라고 말하지 말 것"
+                } else if search.widenedToBiggerClubs {
+                    head += " — 우리 이하 명성 클럽에는 없어 더 큰 클럽까지 넓혔다."
+                        + " 값과 주급이 현실적인지 함께 말할 것"
+                }
                 let rows = found.map { describe($0, budget: budget, currency: currency,
                                                squad: snapshot.squad) }
-                blocks.append("\(position.koreanName) 후보:\n" + rows.joined(separator: "\n"))
+                blocks.append(head + ":\n" + rows.joined(separator: "\n"))
+            }
+
+            // 시장에 답이 없을 때 남는 답은 대개 구단 안에 있다. 아래 팀은 검색·스쿼드·후보
+            // 어디에도 들어오지 않아서, 물어보면 "그런 선수는 없다"는 답이 나왔다.
+            let ours = snapshot.academyOptions(for: position, limit: 3)
+            if !ours.isEmpty {
+                let rows = ours.map { p -> String in
+                    let age: String = p.age.map { "\($0)세" } ?? ""
+                    let side: String = p.player.teamKind?.koreanName ?? "아래 팀"
+                    let now: String = String(format: "%.1f", p.score)
+                    let then: String = String(format: "%.1f", p.grown)
+                    // 기준선은 이 자리 주전 다음이다 — 주전을 넘는다는 말이 아니다.
+                    // 연차는 적지 않는다. 성장 곡선이 스물셋까지는 연 단위를 구분하지 않아서,
+                    // "3년 뒤"라고 쓰면 열여섯 살에게는 열 해 뒤 값을 그렇게 부르는 셈이 된다.
+                    let ready: String = p.readiness.koreanName
+                    var bits = [p.player.displayName, age, side, p.role.koreanName]
+                    bits.append("적합도 \(now) → 성장 후 \(then)")
+                    bits.append(ready)
+                    return "  - " + bits.filter { !$0.isEmpty }.joined(separator: " · ")
+                }
+                blocks.append("\(position.koreanName) — 우리 아래 팀(리저브·유스)에 있는 선수."
+                    + " 기준선은 이 역할 1군 주전 다음이고, 판정을 그대로 옮길 것:\n"
+                    + rows.joined(separator: "\n"))
             }
 
             // 점수만으로 줄을 세우면 맨 위는 언제나 아는 이름이다 — 이 세이브에서도
@@ -84,7 +120,12 @@ public enum AdvisorContext {
         bits.append("적합도 \(String(format: "%.1f", t.score))"
             + "(현재 최고보다 \(String(format: "%+.1f", t.improvement)))")
         bits.append(t.fitness.koreanName)
-        bits.append(t.usefulYears.map { "쓸 수 있는 기간 \($0)년" } ?? "쓸 수 있는 기간 6년 이상")
+        // "쓸 수 있는 기간"은 **우리 최고보다 나은 기간**이다. 로테이션 후보는 그 기간이
+        // 애초에 없으므로 이 항목을 적지 않는다 — `nil`을 "6년 이상"으로 읽으면
+        // 우리 최고를 한 번도 넘지 못하는 선수가 가장 오래 쓸 선수로 나온다.
+        if t.fitness != .depth {
+            bits.append(t.usefulYears.map { "쓸 수 있는 기간 \($0)년" } ?? "쓸 수 있는 기간 6년 이상")
+        }
         if let g = t.projected.map({ $0 - t.score }), g > 0 {
             bits.append(String(format: "성장 여지 +%.1f", g))
         }

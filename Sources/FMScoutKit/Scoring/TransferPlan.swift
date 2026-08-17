@@ -72,12 +72,19 @@ public struct TransferPlan: Sendable {
         case later
         /// 둘 다. 드물고, 그래서 비싸다.
         case both
+        /// 오늘도 몇 해 뒤에도 우리 최고를 넘지 못한다. **주전을 바꾸는 영입이 아니다.**
+        ///
+        /// 강한 자리를 물어보면 다른 셋은 원천적으로 비어 있다 — 우리 최고가 이미 리그 상위인데
+        /// 그보다 나은 선수를 우리 이하 명성 클럽에서 찾을 수는 없다. 그때 남는 진짜 질문은
+        /// "주전 뒤가 받쳐지는가"이고, 그 답이 이것이다. 기준선을 낮춰 찾았을 때만 붙는다.
+        case depth
 
         public var koreanName: String {
             switch self {
             case .now: "즉시 전력"
             case .later: "장기 자산"
             case .both: "즉시 전력 · 장기 자산"
+            case .depth: "로테이션"
             }
         }
     }
