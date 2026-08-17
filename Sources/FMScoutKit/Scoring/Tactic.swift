@@ -272,7 +272,7 @@ public struct Tactic: Codable, Sendable, Equatable, Identifiable {
     public func shapeName(in phase: Role.Phase) -> String {
         switch phase {
         case .inPossession: "공 소유 시 \(shape(in: .inPossession))"
-        case .outOfPossession: "공 비소유 시 \(shape(in: .outOfPossession)) 블록"
+        case .outOfPossession: "공 미소유 시 \(shape(in: .outOfPossession)) 블록"
         }
     }
 

@@ -234,7 +234,7 @@ struct TacticLayoutTests {
             if t.slots[i].position == .amr { t.slots[i].oopPosition = .mr }
         }
         #expect(t.shape(in: .outOfPossession) == "4-5-1")
-        #expect(t.shapeName(in: .outOfPossession) == "공 비소유 시 4-5-1 블록")
+        #expect(t.shapeName(in: .outOfPossession) == "공 미소유 시 4-5-1 블록")
     }
 
     /// 좌표를 나중에 붙였다. 그 전에 저장한 전술이 열리지 않으면 사용자가 짜 둔 것이 사라진다.
