@@ -23,9 +23,9 @@ struct DevelopmentTests {
     /// 열 해 뒤였다는 뜻이고, 그 위에 얹힌 `쓸 수 있는 기간`·`장기 자산` 판정도 같이 틀렸다.
     @Test("몇 해 뒤인지가 실제로 값을 바꾼다")
     func theWindowActuallyMoves() {
-        let curve = DevelopmentCurve(players: league())
-        let aging = AgeCurve(players: league(),
-                             today: FMDate(packed: UInt32(2025 << 16 | 100))!)
+        let today = FMDate(packed: UInt32(2025 << 16 | 100))!
+        let curve = DevelopmentCurve(players: league(), today: today)
+        let aging = AgeCurve(players: league(), today: today)
         var natural = [Int](repeating: 1, count: 15)
         natural[Position.dc.rawValue] = 20
         let kid = makePlayer(id: 9100, currentAbility: 100, potentialAbility: 180,
@@ -48,6 +48,55 @@ struct DevelopmentTests {
         #expect(grown.projectedRating(for: role, in: 3, age: 24,
                                       growth: curve, aging: aging).score
                 > grown.rating(for: role).score)
+    }
+
+    /// 성장 일정은 **세이브에서 잰다.** 이 테스트가 지키는 것은 "그 측정이 실제로 읽히는가"다 —
+    /// 나이 구간표의 차이를 경로로 쓰던 첫 구현은 열일곱 살이 스무 살까지 성장의 5%만 끝내는
+    /// 것으로 계산했는데, 이 세이브의 실측은 같은 구간에서 절반이 넘는다. 끝점이 맞아도
+    /// 중간이 그만큼 틀리면 "3년 뒤"는 여전히 거짓이다.
+    @Test("성장 일정을 데이터에서 읽는다")
+    func scheduleComesFromTheData() {
+        // 열여섯에 절반, 열아홉에 4분의 3, 스물둘부터 완성되는 세계를 만든다.
+        var players = [Player]()
+        var uid: UInt32 = 1
+        let realised: [Int: Double] = [16: 0.50, 17: 0.60, 18: 0.68, 19: 0.75,
+                                       20: 0.82, 21: 0.90, 22: 1.00, 23: 1.00,
+                                       24: 1.00, 25: 1.00, 30: 1.00]
+        for (age, share) in realised {
+            for _ in 0..<60 {
+                let pa = 160
+                players.append(makePlayer(id: uid, squadNumber: Int(uid % 90) + 1,
+                                          currentAbility: Int(Double(pa) * share),
+                                          potentialAbility: pa,
+                                          birthDate: UInt32((2025 - age) << 16 | 100)))
+                uid += 1
+            }
+        }
+        let curve = DevelopmentCurve(players: players,
+                                     today: FMDate(packed: UInt32(2025 << 16 | 100))!)
+
+        // 열여섯 → 스물둘이 성장의 전부다.
+        #expect(curve.completionShare(potential: 160, from: 16, to: 22) == 1.0)
+        // 열여섯 → 열아홉은 (0.75-0.50)/(1.00-0.50) = 절반.
+        #expect(abs(curve.completionShare(potential: 160, from: 16, to: 19) - 0.5) < 0.01)
+        #expect(curve.completionShare(potential: 160, from: 16, to: 16) == 0)
+        // 창이 길어지면 줄어들지 않는다.
+        let series = (0...10).map { curve.completionShare(potential: 160, from: 16, to: 16 + $0) }
+        #expect(zip(series, series.dropFirst()).allSatisfy { $0 <= $1 })
+        // 앞쪽에 몰려 있다 — 나이 구간표 차이로 계산하면 이 값이 5%였다.
+        #expect(curve.completionShare(potential: 160, from: 17, to: 20) > 0.4)
+    }
+
+    /// 날짜가 없는 스냅샷에서는 잴 수가 없다. 그래도 창을 통째로 버리지는 않는다 —
+    /// 뒤쪽으로 몰린 모양이라도 창이 길어지면 값이 커져야 한다.
+    @Test("일정을 재지 못하면 나이 구간표로 되돌아간다")
+    func fallsBackWithoutADate() {
+        let curve = DevelopmentCurve(players: league())      // today 없음
+        #expect(curve.completionShare(potential: 160, from: 17, to: 17) == 0)
+        #expect(curve.completionShare(potential: 160, from: 17, to: 24) > 0)
+        #expect(curve.completionShare(potential: 160, from: 17, to: 31) == 1.0)
+        let series = (0...16).map { curve.completionShare(potential: 160, from: 17, to: 17 + $0) }
+        #expect(zip(series, series.dropFirst()).allSatisfy { $0 <= $1 })
     }
 
     @Test("position families cover every position")

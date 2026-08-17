@@ -62,7 +62,49 @@ public struct DevelopmentCurve: Sendable {
     /// 합을 사전 세 겹(`acc[g]![i]![w]`)에 담았더니 이 고리 안에서만 사전 조회가 750만 번
     /// 일었고, 곡선 한 벌에 1초가 걸렸다. 곡선은 이적 계획·재계약·승계·검색이 모두 쓰는
     /// 값이라 그 1초가 화면마다 붙었다. 자리 수가 미리 정해져 있으니 평평한 배열에 담는다.
-    public init(players: [Player]) {
+    /// - Parameter today: 나이를 알아야 성장 일정을 잴 수 있다. 없으면 일정 없이 만들어지고,
+    ///   연 단위를 묻는 자리는 나이 구간표로 되돌아간다.
+    public init(players: [Player], today: FMDate? = nil) {
+        // ── 성장 일정: 나이별 CA/PA 실현율 ──────────────────────────────────
+        var byAge = [[[Double]]](repeating:
+            [[Double]](repeating: [], count: Self.lastAge - Self.firstAge + 1), count: 3)
+        if let today {
+            for p in players {
+                guard p.potentialAbility > 0, p.currentAbility > 0,
+                      let age = p.age(on: today),
+                      age >= Self.firstAge, age <= Self.lastAge else { continue }
+                let share = min(1, Double(p.currentAbility) / Double(p.potentialAbility))
+                let band = p.potentialAbility >= Self.potentialBand ? 1 : 0
+                byAge[band][age - Self.firstAge].append(share)
+                byAge[2][age - Self.firstAge].append(share)
+            }
+        }
+        var realised = [[Double?]](), plateau = [Double](), plateauAge = [Int]()
+        for band in 0..<3 {
+            var row = byAge[band].map { samples -> Double? in
+                guard samples.count >= Self.minimumAgeSample else { return nil }
+                let sorted = samples.sorted()
+                return sorted[sorted.count / 2]
+            }
+            // 표본 잡음으로 값이 내려앉는 해가 있다(이 세이브에서 스물둘). 창을 늘렸을 때
+            // 예상 성장이 **줄어드는** 일이 없어야 하므로, 정점까지는 앞의 최대를 이어 간다.
+            var best = -Double.infinity
+            for i in row.indices {
+                guard let v = row[i] else { continue }
+                best = max(best, v)
+                row[i] = best
+            }
+            let top = row.compactMap { $0 }.max() ?? 0
+            realised.append(row)
+            plateau.append(top)
+            // 정점에 처음 닿는 나이. 그 뒤로는 성장이 아니라 하락이므로 일정에서 잘라 낸다.
+            plateauAge.append((row.firstIndex { $0 == top }.map { $0 + Self.firstAge })
+                ?? Self.lastAge)
+        }
+        self.realised = realised
+        self.plateau = plateau
+        self.plateauAge = plateauAge
+
         let groupCount = PositionGroup.allCases.count
         let anchorCount = Self.anchors.count
         let stride = 55 * anchorCount
@@ -111,6 +153,54 @@ public struct DevelopmentCurve: Sendable {
         self.table = out
     }
 
+    // ── 성장이 **언제** 오는가 ────────────────────────────────────────────────
+
+    /// 나이별로 잠재의 몇 %가 이미 실현돼 있는가. 밴드 둘(잠재 140 미만/이상)과 전체.
+    ///
+    /// 실측이다. 나이별 `CA/PA` 중위값을 세이브에서 그대로 잰다 — 노화·커리어 곡선이 이미
+    /// 같은 방식이고, 표를 박아 두지 않으므로 에디터로 고친 DB에서도 그 DB의 모양이 나온다.
+    ///
+    /// 밴드를 나누는 이유: 잠재가 높은 선수는 **늦게** 완성된다. 이 세이브에서 열여덟 살
+    /// 완료율이 전체는 63%인데 잠재 140 이상은 43%다. 스카우팅이 묻는 선수는 후자다.
+    ///
+    /// **한계는 노화 곡선과 같다 — 단면 자료다.** 한 선수를 따라간 것이 아니라 지금 그 나이에
+    /// 있는 선수들의 모양이므로, 세대가 다른 사람들을 한 줄로 세운 값이다. 포지션별로 나누지도
+    /// 않았다(골키퍼는 더 늦게 완성된다). 스냅샷이 시즌 단위로 쌓이면 같은 선수의 실제 경로가
+    /// 모이고, 그때 이 자리를 진짜 코호트로 갈아 끼우면 된다.
+    private let realised: [[Double?]]        // [band][age - Self.firstAge]
+    private let plateau: [Double]            // 밴드별 정점 실현율
+    private let plateauAge: [Int]
+
+    /// 열다섯은 DB의 경계라 표본이 열여섯의 200분의 1인데 중위값은 오히려 높다(이 세이브에서
+    /// 53.3% 대 45.6%). 그 한 해를 기준점으로 삼으면 열여섯 살의 남은 성장이 실제보다 작아진다.
+    private static let firstAge = 16, lastAge = 36
+    private static let potentialBand = 140   // 이 위가 '유망주급'
+    private static let minimumAgeSample = 40
+
+    /// `from`에서 `to`까지, **남은 성장 대비** 완료 비율 0...1.
+    ///
+    /// 창을 충분히 길게 잡으면 1이 되므로, 도달점은 연 단위를 넣어도 움직이지 않는다.
+    /// 실측이 없으면(날짜 없는 스냅샷·표본 부족) 나이 구간표의 차이로 되돌아간다 — 모양이
+    /// 뒤쪽으로 몰려 정확하지 않지만, 창을 무시하고 도달점을 돌려주는 것보다는 낫다.
+    func completionShare(potential: Int, from: Int, to: Int) -> Double {
+        guard to > from else { return 0 }
+        let band = potential >= Self.potentialBand ? 1 : 0
+        for b in [band, 2] {
+            guard let start = value(b, from), plateau[b] > start else { continue }
+            let end = to >= plateauAge[b] ? plateau[b] : (value(b, to) ?? plateau[b])
+            return min(1, max(0, (end - start) / (plateau[b] - start)))
+        }
+        let magnitude = realisationFactor(age: from)
+        guard magnitude > 0 else { return 1 }
+        return min(1, max(0, (magnitude - realisationFactor(age: to)) / magnitude))
+    }
+
+    private func value(_ band: Int, _ age: Int) -> Double? {
+        let i = min(max(age, Self.firstAge), Self.lastAge) - Self.firstAge
+        guard band < realised.count, i < realised[band].count else { return nil }
+        return realised[band][i]
+    }
+
     /// Typical raw value of one attribute for this family at a given ability, interpolated.
     public func typical(_ attributeIndex: Int, group: PositionGroup, ability: Double) -> Double? {
         guard let v = table[group]?[attributeIndex], v.count == Self.anchors.count else { return nil }
@@ -131,14 +221,13 @@ public struct DevelopmentCurve: Sendable {
 /// essentially none left at thirty. A thirty-year-old with headroom on paper will not spend it,
 /// so treating raw potential as reachable would recommend the wrong players.
 ///
-/// **이 값은 "이 나이부터 앞으로 쓸 수 있는 몫"이다.** 두 나이의 값을 빼면 그 사이에 쓰는
-/// 몫이 나오고(``Player/projectedAttributes(using:age:after:)``), 그게 연 단위 성장 경로다.
-/// 서른하나에서 0이 되므로, 창을 충분히 길게 잡으면 언제나 성장 완료 시점과 정확히 같아진다 —
-/// 연 단위를 넣어도 도달점은 한 톨도 움직이지 않는다는 뜻이다.
+/// **이 값은 크기만 정한다 — 언제 오는지는 정하지 않는다.**
+/// 시점은 세이브에서 잰 ``DevelopmentCurve/completionShare(potential:from:to:)``가 답한다.
 ///
-/// 대신 한 해짜리 창은 구간 안에서 평평하다. 열여덟에서 열아홉은 같은 구간이라 0이고,
-/// 스물에서 스물하나로 넘어갈 때 10%가 한꺼번에 들어온다. 세 해 이상은 어느 나이에서
-/// 출발하든 구간을 넘으므로, 이 앱이 실제로 묻는 창(3년·6년)에서는 평평한 자리가 없다.
+/// 두 나이의 차이를 경로로 쓰면 안 된다. 그렇게 하면 열일곱 살이 스무 살까지 성장의 5%,
+/// 스물넷까지 35%만 끝내는 것으로 나오는데 — 이 표의 첫 문장("앞쪽에 몰려 있다")과 정반대고,
+/// 실측과도 어긋난다. 세이브 10만 명의 CA/PA 실현율 중위값은 16세 45.6% → 20세 79.8% →
+/// 30세 91.5%(정점)로, **스무 살까지 이미 75%가 끝난다.**
 public func realisationFactor(age: Int) -> Double {
     switch age {
     case ..<18: 1.00
@@ -174,10 +263,12 @@ public extension Player {
                              after years: Int? = nil) -> [Int] {
         let group = bestPosition.map(PositionGroup.init) ?? .centralMid
         let now = age ?? 24
-        // 이 창에서 쓰는 몫 = 지금부터 쓸 수 있는 몫 − 그때부터 쓸 수 있는 몫.
-        let realisable = years.map { y in
-            max(0, realisationFactor(age: now) - realisationFactor(age: now &+ max(0, min(y, 200))))
-        } ?? realisationFactor(age: now)
+        // 크기는 나이 구간표가, 시점은 세이브에서 잰 일정이 정한다. 창을 길게 잡으면 일정이
+        // 1이 되므로 도달점은 그대로다.
+        let realisable = realisationFactor(age: now) * (years.map { y in
+            curve.completionShare(potential: potentialAbility,
+                                  from: now, to: now &+ max(0, min(y, 200)))
+        } ?? 1)
         let target = Double(currentAbility)
             + Double(max(0, potentialAbility - currentAbility)) * realisable
         guard target > Double(currentAbility) else { return rawAttributes }

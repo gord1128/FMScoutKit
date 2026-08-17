@@ -115,7 +115,7 @@ public struct Snapshot: Sendable {
 
         func curves(players: [Player], today: FMDate?) -> Curves {
             read({ _curves }, { _curves = $0 }) {
-                Curves(growth: DevelopmentCurve(players: players),
+                Curves(growth: DevelopmentCurve(players: players, today: today),
                        aging: AgeCurve(players: players, today: today),
                        careers: CareerCurve(players: players, today: today))
             }
