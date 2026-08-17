@@ -19,17 +19,54 @@ import csv, pathlib, re, sys
 HERE = pathlib.Path(__file__).parent
 
 # ── 포지션 ──────────────────────────────────────────────────────────────────
-# 역할 이름에서 먼저 찾고(앞에서부터), 없으면 군 기본값을 쓴다. 순서가 중요하다 —
-# "Inside Wing-Back"은 "Wing-Back"보다 먼저 걸려야 한다.
-BY_NAME = [
-    ("Wide Centre-Back",  ["dc"]),
-    ("Wing-Back",         ["wbl", "wbr"]),
-    ("Full-Back",         ["dl", "dr"]),
-    ("Wide Midfielder",   ["ml", "mr"]),
-    ("Winger",            ["aml", "amr"]),   # FM26에서 윙어는 공격형 미드 라인이다
-    ("Wide Forward",      ["aml", "amr"]),
-    ("Inside Forward",    ["aml", "amr"]),
-]
+# **한 역할은 여러 줄에서 고를 수 있다.** 이름 조각으로 한 자리씩 가르던 표를 쓰다가
+# 실제 게임보다 좁아졌다 — 측면 미드(ML/MR)에 고를 역할이 "와이드 미드필더" 하나뿐이었고,
+# 풀백(DL/DR)에는 윙백 계열이 통째로 없었다. 게임에서는 ML/MR에도 윙어를 세우고,
+# DL/DR에도 윙백·인사이드 윙백·플레이메이킹 윙백을 세운다.
+#
+# 넓히는 쪽이 좁히는 쪽보다 안전하다. 없어야 할 역할이 하나 더 보이는 것은 눈에 띄지만,
+# 있어야 할 역할이 빠지면 그 자리는 **조용히 엉뚱한 기준으로** 채점된다.
+#
+# 근거는 셋이다. (1) CSV의 군 이름 자체가 두 줄을 묶는다("Wide Midfielder / Winger").
+# (2) FM26 전술 화면의 자리별 목록(Steam 가이드). (3) 게임 파일 안에 남아 있는 옛 표 —
+# `scenes_scenes_gameworld` 번들의 `FMPositionHelper`에 자리 24개짜리 매핑이 그대로 있다.
+# 그 표는 듀티가 있던 시절 것이라 FM26의 답은 아니지만, **한 역할이 여러 줄에 걸친다**는
+# 구조와 그 방향(풀백 줄에 윙백 계열이 있다)을 확인해 준다.
+BY_NAME = {
+    # 센터백 — 와이드 계열은 스리백의 바깥 자리라 스위퍼에는 없다.
+    "Wide Centre-Back":            ["dc"],
+    "Covering Wide Centre-Back":   ["dc"],
+    "Stopping Wide Centre-Back":   ["dc"],
+    # 풀백 줄과 윙백(수비형 미드) 줄. 겹치는 셋은 양쪽에 둔다.
+    "Full-Back":                   ["dl", "dr"],
+    "Inside Full-Back":            ["dl", "dr"],
+    "Holding Full-Back":           ["dl", "dr"],
+    "Pressing Full-Back":          ["dl", "dr"],
+    "Wing-Back":                   ["dl", "dr", "wbl", "wbr"],
+    "Inside Wing-Back":            ["dl", "dr", "wbl", "wbr"],
+    "Playmaking Wing-Back":        ["dl", "dr", "wbl", "wbr"],
+    "Advanced Wing-Back":          ["wbl", "wbr"],   # 높은 줄에서만 나온다
+    "Holding Wing-Back":           ["wbl", "wbr"],
+    "Pressing Wing-Back":          ["wbl", "wbr"],
+    # 중앙 미드와 공격형 미드는 두 역할을 나눠 갖는다. 둘 다 보스가 게임에서 확인해 줬다
+    # (2026-08-18) — CSV의 군 분류만 이걸 몰랐다. 자료가 1대1로 갈릴 때는 게임을 켜서
+    # 보는 쪽이 이긴다.
+    "Advanced Playmaker":          ["mc", "amc"],
+    "Attacking Midfielder":        ["mc", "amc"],
+    "Channel Midfielder":          ["mc", "amc"],
+    # 측면 미드와 측면 공격. 윙어 셋은 두 줄 모두에서 고를 수 있다.
+    "Wide Midfielder":             ["ml", "mr"],
+    "Tracking Wide Midfielder":    ["ml", "mr"],
+    "Wide Outlet Wide Midfielder": ["ml", "mr"],
+    "Winger":                      ["ml", "mr", "aml", "amr"],
+    "Inside Winger":               ["ml", "mr", "aml", "amr"],
+    "Playmaking Winger":           ["ml", "mr", "aml", "amr"],
+    "Inside Forward":              ["aml", "amr"],
+    "Wide Forward":                ["aml", "amr"],
+    "Tracking Winger":             ["aml", "amr"],
+    "Inside Outlet Winger":        ["aml", "amr"],
+    "Wide Outlet Winger":          ["aml", "amr"],
+}
 BY_GROUP = {
     "Goalkeeper":               ["gk"],
     "Centre-Back":              ["dc", "sw"],
@@ -42,62 +79,61 @@ BY_GROUP = {
 }
 
 def positions(role: str, group: str) -> list[str]:
-    for needle, pos in BY_NAME:
-        if needle in role:
-            return pos
-    return BY_GROUP[group]
+    # 이름 **전체**로 찾는다. 부분 일치로 고르던 시절에는 "Inside Wing-Back"이
+    # "Wing-Back"보다 먼저 걸리도록 표의 순서까지 지켜야 했다.
+    return BY_NAME.get(role) or BY_GROUP[group]
 
 # ── 한국어 이름 ─────────────────────────────────────────────────────────────
 KOREAN = {
     # 골키퍼
     "Goalkeeper": "골키퍼", "Ball-Playing Goalkeeper": "볼 플레잉 골키퍼",
-    "No-Nonsense Goalkeeper": "안전 위주 골키퍼",
-    "Line-Holding Keeper": "라인 유지 골키퍼", "Sweeper Keeper": "스위퍼 키퍼",
+    "No-Nonsense Goalkeeper": "안정형 골키퍼",
+    "Line-Holding Keeper": "라인 홀딩 키퍼", "Sweeper Keeper": "스위퍼 키퍼",
     # 센터백
     "Centre-Back": "센터백", "Ball-Playing Centre-Back": "볼 플레잉 센터백",
-    "No-Nonsense Centre-Back": "안전 위주 센터백", "Wide Centre-Back": "와이드 센터백",
-    "Advanced Centre-Back": "전진 센터백", "Overlapping Centre-Back": "오버래핑 센터백",
-    "Covering Centre-Back": "커버링 센터백", "Stopping Centre-Back": "스토퍼 센터백",
+    "No-Nonsense Centre-Back": "안정형 센터백", "Wide Centre-Back": "와이드 센터백",
+    "Advanced Centre-Back": "전진형 센터백", "Overlapping Centre-Back": "오버래핑 센터백",
+    "Covering Centre-Back": "커버링 센터백", "Stopping Centre-Back": "스토핑 센터백",
     "Covering Wide Centre-Back": "커버링 와이드 센터백",
-    "Stopping Wide Centre-Back": "스토퍼 와이드 센터백",
+    "Stopping Wide Centre-Back": "스토핑 와이드 센터백",
     # 풀백 · 윙백
     "Full-Back": "풀백", "Inside Full-Back": "인사이드 풀백",
-    "Holding Full-Back": "홀딩 풀백", "Pressing Full-Back": "압박 풀백",
+    "Holding Full-Back": "홀딩 풀백", "Pressing Full-Back": "압박형 풀백",
     "Wing-Back": "윙백", "Inside Wing-Back": "인사이드 윙백",
-    "Playmaking Wing-Back": "플레이메이킹 윙백", "Advanced Wing-Back": "전진 윙백",
-    "Holding Wing-Back": "홀딩 윙백", "Pressing Wing-Back": "압박 윙백",
+    "Playmaking Wing-Back": "플레이메이킹 윙백", "Advanced Wing-Back": "전진형 윙백",
+    "Holding Wing-Back": "홀딩 윙백", "Pressing Wing-Back": "압박형 윙백",
     # 수비형 미드필더
-    "Defensive Midfielder": "수비형 미드필더", "Box-to-Box Midfielder": "박스투박스 미드필더",
-    "Box-to-Box Playmaker": "박스투박스 플레이메이커", "Deep-Lying Playmaker": "딥라잉 플레이메이커",
-    "Half-Back": "하프백", "Dropping Defensive Midfielder": "내려서는 수비형 미드필더",
-    "Pressing Defensive Midfielder": "압박 수비형 미드필더",
-    "Screening Defensive Midfielder": "차단형 수비형 미드필더",
-    "Wide Covering Defensive Midfielder": "측면 커버 수비형 미드필더",
+    "Defensive Midfielder": "수비형 미드필더", "Box-to-Box Midfielder": "박스 투 박스 미드필더",
+    "Box-to-Box Playmaker": "박스 투 박스 플레이메이커", "Deep-Lying Playmaker": "딥라잉 플레이메이커",
+    "Half-Back": "하프백", "Dropping Defensive Midfielder": "드롭핑 수비형 미드필더",
+    "Pressing Defensive Midfielder": "압박형 수비형 미드필더",
+    "Screening Defensive Midfielder": "스크리닝 수비형 미드필더",
+    "Wide Covering Defensive Midfielder": "와이드 커버링 수비형 미드필더",
     # 중앙 미드필더
-    "Central Midfielder": "중앙 미드필더", "Advanced Playmaker": "전진 플레이메이커",
-    "Midfield Playmaker": "중원 플레이메이커", "Wide Central Midfielder": "와이드 중앙 미드필더",
-    "Pressing Central Midfielder": "압박 중앙 미드필더",
-    "Screening Central Midfielder": "차단형 중앙 미드필더",
-    "Wide Covering Central Midfielder": "측면 커버 중앙 미드필더",
+    "Central Midfielder": "중앙 미드필더", "Advanced Playmaker": "전진형 플레이메이커",
+    "Midfield Playmaker": "미드필드 플레이메이커", "Wide Central Midfielder": "와이드 중앙 미드필더",
+    "Pressing Central Midfielder": "압박형 중앙 미드필더",
+    "Screening Central Midfielder": "스크리닝 중앙 미드필더",
+    "Wide Covering Central Midfielder": "와이드 커버링 중앙 미드필더",
     # 측면 미드필더
-    "Wide Midfielder": "측면 미드필더", "Tracking Wide Midfielder": "추적형 측면 미드필더",
-    "Wide Outlet Wide Midfielder": "측면 출구 측면 미드필더",
+    "Wide Midfielder": "와이드 미드필더", "Tracking Wide Midfielder": "추적형 와이드 미드필더",
+    "Wide Outlet Wide Midfielder": "측면 지향 와이드 미드필더",
     # 윙어 · 공격형 미드필더
     "Winger": "윙어", "Inside Winger": "인사이드 윙어", "Playmaking Winger": "플레이메이킹 윙어",
-    "Inside Outlet Winger": "안쪽 출구 윙어", "Tracking Winger": "추적형 윙어",
-    "Wide Outlet Winger": "측면 출구 윙어",
+    "Inside Outlet Winger": "인사이드 지향 윙어", "Tracking Winger": "추적형 윙어",
+    "Wide Outlet Winger": "측면 지향 윙어",
     "Attacking Midfielder": "공격형 미드필더", "Channel Midfielder": "채널 미드필더",
     "Free Role": "프리 롤", "Second Striker": "세컨드 스트라이커",
     "Wide Forward": "와이드 포워드", "Inside Forward": "인사이드 포워드",
-    "Central Outlet Attacking Midfielder": "중앙 출구 공격형 미드필더",
-    "Splitting Outlet Attacking Midfielder": "분산 출구 공격형 미드필더",
+    "Central Outlet Attacking Midfielder": "중앙 지향 공격형 미드필더",
+    "Splitting Outlet Attacking Midfielder": "분리 지향 공격형 미드필더",
     "Tracking Attacking Midfielder": "추적형 공격형 미드필더",
     # 스트라이커
     "Centre Forward": "센터 포워드", "Channel Forward": "채널 포워드",
     "Deep-Lying Forward": "딥라잉 포워드", "False Nine": "폴스 나인",
-    "Poacher": "포처", "Target Forward": "타깃 포워드",
-    "Central Outlet Centre Forward": "중앙 출구 센터 포워드",
-    "Splitting Outlet Centre Forward": "분산 출구 센터 포워드",
+    "Poacher": "포처", "Target Forward": "타겟 포워드",
+    "Central Outlet Centre Forward": "중앙 지향 센터 포워드",
+    "Splitting Outlet Centre Forward": "분리 지향 센터 포워드",
     "Tracking Centre Forward": "추적형 센터 포워드",
 }
 

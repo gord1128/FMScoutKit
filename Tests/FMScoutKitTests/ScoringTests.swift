@@ -60,6 +60,83 @@ struct RoleWeightTests {
             #expect(r.positions.contains(p), "\(p.code) → \(r.name) 가 그 포지션을 안 가짐")
         }
     }
+
+    /// 자리마다 **고를 것이 있어야 한다.**
+    ///
+    /// 카탈로그의 포지션 군("Full-Back / Wing-Back", "Wide Midfielder / Winger")을 역할
+    /// 이름으로 한 자리씩 갈랐더니 측면 미드에 역할이 하나만 남았다. 그러면 전술 화면의
+    /// 고르개가 사실상 사라지고, 그 자리는 언제나 같은 기준으로 채점된다 — 윙어를 세워
+    /// 두고도 계속 와이드 미드필더로 재는 것이다. 화면에서는 그냥 "칩이 하나뿐"으로만
+    /// 보여서 알아채기 어렵다.
+    @Test("자리마다 고를 역할이 둘 이상 있다")
+    func everyPositionHasChoices() {
+        for p in Position.allCases where p != .sw {
+            for phase in Role.Phase.allCases {
+                let n = Role.roles(for: p, phase: phase).count
+                #expect(n >= 2, "\(p.code) \(phase) 역할 \(n)개")
+            }
+        }
+    }
+
+    /// 게임이 그 자리에 내주는 역할은 우리도 내준다. 이 넷은 실제로 빠져 있던 것들이다.
+    @Test("측면 미드는 윙어를, 풀백은 윙백을 고를 수 있다")
+    func wideAndFullBackChoices() {
+        for p in [Position.ml, .mr] {
+            let ids = Role.roles(for: p, phase: .inPossession).map(\.id)
+            #expect(ids.contains("winger"))
+            #expect(ids.contains("insideWinger"))
+            #expect(ids.contains("playmakingWinger"))
+            #expect(ids.contains("wideMidfielder"))
+        }
+        for p in [Position.dl, .dr] {
+            let ids = Role.roles(for: p, phase: .inPossession).map(\.id)
+            #expect(ids.contains("wingBack"))
+            #expect(ids.contains("insideWingBack"))
+            #expect(ids.contains("playmakingWingBack"))
+            #expect(ids.contains("fullBack"))
+            // 전진형 윙백은 수비형 미드 줄에서만 나온다 — 넓히는 김에 다 열지는 않는다.
+            #expect(!ids.contains("advancedWingBack"))
+        }
+    }
+
+    /// 중앙 미드와 공격형 미드는 역할 **셋**을 나눠 갖는다.
+    ///
+    /// 자료가 갈렸던 자리다 — 우리 역할표의 군 분류는 전진형 플레이메이커를 중앙 미드에만,
+    /// 공격형 미드필더와 채널 미드필더를 공격형 미드에만 둔다. 게임에서는 셋 다 양쪽
+    /// 목록에 있다. 보스가 게임을 켜서 확인해 줬고(2026-08-18), 그 확인을 여기 잠가 둔다.
+    @Test("중앙 미드와 공격형 미드는 역할 셋을 공유한다")
+    func midfieldLinesShareRoles() {
+        for p in [Position.mc, .amc] {
+            let ids = Role.roles(for: p, phase: .inPossession).map(\.id)
+            for id in ["advancedPlaymaker", "attackingMidfielder", "channelMidfielder"] {
+                #expect(ids.contains(id), "\(p.code)에 \(id)가 없다")
+            }
+        }
+    }
+
+    /// 화면에 뜨는 이름은 **게임이 쓰는 말**이어야 한다.
+    ///
+    /// 이 둘은 게임에 없는 말이었다(`전진 플레이메이커`·`중원 플레이메이커`). 보스가
+    /// 화면에서 잡아냈고, 게임의 역할 설명문(`languages.fmf`)으로 확인했다 — 거기에는
+    /// "전진형 플레이메이커는 … 창의적인 역할입니다"라고 적혀 있다. 우리가 지어낸 말은
+    /// 그럴듯해서 더 나쁘다: 사용자는 게임에서 본 이름으로 역할을 기억한다.
+    /// `languages.fmf` 안에는 **같은 역할의 이름이 두 벌** 들어 있다. 고쳐진 쪽이 화면에
+    /// 뜨는데 우리는 옛 쪽을 골라 썼다. 아래 일곱은 보스가 게임 화면에서 확인해 준 것들이다.
+    @Test("역할 이름은 게임 표기를 따른다")
+    func koreanNamesFollowTheGame() {
+        let expected = [
+            "advancedPlaymaker": "전진형 플레이메이커",
+            "midfieldPlaymaker": "미드필드 플레이메이커",
+            "droppingDefensiveMidfielder-oop": "드롭핑 수비형 미드필더",
+            "lineHoldingKeeper-oop": "라인 홀딩 키퍼",
+            "targetForward": "타겟 포워드",
+            "splittingOutletAttackingMidfielder-oop": "분리 지향 공격형 미드필더",
+            "splittingOutletCentreForward-oop": "분리 지향 센터 포워드",
+        ]
+        for (id, name) in expected {
+            #expect(Role.byID(id)?.koreanName == name, "\(id)")
+        }
+    }
 }
 
 @Suite("Role rating")

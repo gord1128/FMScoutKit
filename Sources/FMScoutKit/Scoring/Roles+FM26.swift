@@ -106,7 +106,7 @@ public extension Role {
         id: "insideWingBack",
         name: "Inside Wing-Back", koreanName: "인사이드 윙백",
         phase: .inPossession,
-        positions: [.wbl, .wbr],
+        positions: [.dl, .dr, .wbl, .wbr],
         key: [.passing, .tackling, .anticipation, .composure, .decisions, .positioning, .teamwork, .acceleration],
         preferred: [.firstTouch, .marking, .technique, .concentration, .workRate, .agility, .pace, .stamina])
 
@@ -114,7 +114,7 @@ public extension Role {
         id: "playmakingWingBack",
         name: "Playmaking Wing-Back", koreanName: "플레이메이킹 윙백",
         phase: .inPossession,
-        positions: [.wbl, .wbr],
+        positions: [.dl, .dr, .wbl, .wbr],
         key: [.firstTouch, .passing, .tackling, .technique, .composure, .decisions, .positioning, .teamwork, .vision, .acceleration],
         preferred: [.crossing, .dribbling, .marking, .anticipation, .concentration, .offTheBall, .positioning, .workRate, .agility, .pace, .stamina])
 
@@ -122,7 +122,7 @@ public extension Role {
         id: "wingBack",
         name: "Wing-Back", koreanName: "윙백",
         phase: .inPossession,
-        positions: [.wbl, .wbr],
+        positions: [.dl, .dr, .wbl, .wbr],
         key: [.crossing, .marking, .tackling, .teamwork, .workRate, .acceleration, .pace, .stamina],
         preferred: [.dribbling, .firstTouch, .passing, .technique, .anticipation, .concentration, .decisions, .offTheBall, .positioning, .agility, .balance])
 
@@ -184,15 +184,15 @@ public extension Role {
 
     static let advancedPlaymaker = Role(
         id: "advancedPlaymaker",
-        name: "Advanced Playmaker", koreanName: "전진 플레이메이커",
+        name: "Advanced Playmaker", koreanName: "전진형 플레이메이커",
         phase: .inPossession,
-        positions: [.mc],
+        positions: [.mc, .amc],
         key: [.firstTouch, .passing, .technique, .composure, .decisions, .offTheBall, .teamwork, .vision],
         preferred: [.crossing, .dribbling, .anticipation, .flair, .acceleration, .agility])
 
     static let midfieldPlaymaker = Role(
         id: "midfieldPlaymaker",
-        name: "Midfield Playmaker", koreanName: "중원 플레이메이커",
+        name: "Midfield Playmaker", koreanName: "미드필드 플레이메이커",
         phase: .inPossession,
         positions: [.mc],
         key: [.firstTouch, .passing, .technique, .composure, .decisions, .offTheBall, .teamwork, .vision],
@@ -218,7 +218,7 @@ public extension Role {
         id: "insideWinger",
         name: "Inside Winger", koreanName: "인사이드 윙어",
         phase: .inPossession,
-        positions: [.aml, .amr],
+        positions: [.ml, .mr, .aml, .amr],
         key: [.dribbling, .firstTouch, .technique, .composure, .teamwork, .acceleration, .agility],
         preferred: [.crossing, .longShots, .passing, .anticipation, .flair, .offTheBall, .vision, .workRate, .balance, .pace, .stamina])
 
@@ -226,7 +226,7 @@ public extension Role {
         id: "playmakingWinger",
         name: "Playmaking Winger", koreanName: "플레이메이킹 윙어",
         phase: .inPossession,
-        positions: [.aml, .amr],
+        positions: [.ml, .mr, .aml, .amr],
         key: [.crossing, .dribbling, .firstTouch, .passing, .technique, .composure, .decisions, .offTheBall, .teamwork, .vision, .acceleration],
         preferred: [.anticipation, .flair, .workRate, .agility, .pace, .stamina])
 
@@ -234,7 +234,7 @@ public extension Role {
         id: "winger",
         name: "Winger", koreanName: "윙어",
         phase: .inPossession,
-        positions: [.aml, .amr],
+        positions: [.ml, .mr, .aml, .amr],
         key: [.crossing, .dribbling, .technique, .teamwork, .acceleration, .agility, .pace],
         preferred: [.firstTouch, .passing, .anticipation, .flair, .offTheBall, .workRate, .balance, .stamina])
 
@@ -242,7 +242,7 @@ public extension Role {
         id: "attackingMidfielder",
         name: "Attacking Midfielder", koreanName: "공격형 미드필더",
         phase: .inPossession,
-        positions: [.amc],
+        positions: [.mc, .amc],
         key: [.firstTouch, .longShots, .passing, .technique, .composure, .flair, .offTheBall],
         preferred: [.crossing, .dribbling, .finishing, .anticipation, .decisions, .vision, .acceleration, .agility])
 
@@ -250,7 +250,7 @@ public extension Role {
         id: "channelMidfielder",
         name: "Channel Midfielder", koreanName: "채널 미드필더",
         phase: .inPossession,
-        positions: [.amc],
+        positions: [.mc, .amc],
         key: [.crossing, .firstTouch, .passing, .technique, .composure, .offTheBall, .workRate, .acceleration],
         preferred: [.dribbling, .longShots, .anticipation, .decisions, .flair, .vision, .agility, .pace, .stamina])
 
@@ -328,7 +328,7 @@ public extension Role {
 
     static let targetForward = Role(
         id: "targetForward",
-        name: "Target Forward", koreanName: "타깃 포워드",
+        name: "Target Forward", koreanName: "타겟 포워드",
         phase: .inPossession,
         positions: [.st],
         key: [.finishing, .heading, .aggression, .bravery, .composure, .offTheBall, .balance, .jumpingReach, .strength],
@@ -337,7 +337,7 @@ public extension Role {
     // ── 수비 시 ──────────────────────────────────────────
     static let lineHoldingKeeperOOP = Role(
         id: "lineHoldingKeeper-oop",
-        name: "Line-Holding Keeper", koreanName: "라인 홀딩 골키퍼",
+        name: "Line-Holding Keeper", koreanName: "라인 홀딩 키퍼",
         phase: .outOfPossession,
         positions: [.gk],
         key: [.positioning, .concentration],
@@ -417,7 +417,7 @@ public extension Role {
 
     static let droppingDefensiveMidfielderOOP = Role(
         id: "droppingDefensiveMidfielder-oop",
-        name: "Dropping Defensive Midfielder", koreanName: "처진 수비형 미드필더",
+        name: "Dropping Defensive Midfielder", koreanName: "드롭핑 수비형 미드필더",
         phase: .outOfPossession,
         positions: [.dm],
         key: [.positioning, .decisions, .anticipation],
@@ -497,7 +497,7 @@ public extension Role {
 
     static let splittingOutletAttackingMidfielderOOP = Role(
         id: "splittingOutletAttackingMidfielder-oop",
-        name: "Splitting Outlet Attacking Midfielder", koreanName: "스플리팅 지향 공격형 미드필더",
+        name: "Splitting Outlet Attacking Midfielder", koreanName: "분리 지향 공격형 미드필더",
         phase: .outOfPossession,
         positions: [.amc],
         key: [.offTheBall, .pace, .anticipation],
@@ -545,7 +545,7 @@ public extension Role {
 
     static let splittingOutletCentreForwardOOP = Role(
         id: "splittingOutletCentreForward-oop",
-        name: "Splitting Outlet Centre Forward", koreanName: "스플리팅 지향 센터 포워드",
+        name: "Splitting Outlet Centre Forward", koreanName: "분리 지향 센터 포워드",
         phase: .outOfPossession,
         positions: [.st],
         key: [.offTheBall, .pace, .anticipation],

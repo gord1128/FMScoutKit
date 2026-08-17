@@ -102,6 +102,13 @@ swift build -c release
   하나에 CA 10점쯤 후하게 잡힌다는 뜻이다 — 시점은 고쳤고 크기는 그대로 두었다.
 - **여섯 해 너머는 세지 않는다.** 열여섯 살의 성장은 여덟아홉 해에 걸쳐 끝나므로, 그때까지
   닿지 못하는 유망주에게는 연차 대신 "성장 후"라고만 말한다.
+- **수비 시 역할이 열한 개 모자란다.** 게임 자신의 목록(`ui-staticdataentries` 번들의
+  `RoleDataEntry` 79개)과 대조하면 공격 시 40개는 **하나도 빠짐없이 일치**하는데, 수비 시는
+  게임이 39개인 반면 우리는 28개다. 빠진 것은 자리마다 하나씩 있는 **기본 역할**(`OPGoalkeeper`,
+  `OPCentreBack`, `OPFullBack`, `OPWingBack`, `OPDefensiveMidfielder`, `OPCentralMidfielder`,
+  `OPWideMidfielder`, `OPWinger`, `OPAtackingMidfielder`, `OPCentreForward`, `OPWideCentreBack`)이다.
+  우리 출처인 커뮤니티 표에 그 열한 개의 속성이 없어서 넣지 않았다 — 속성을 지어내면 점수가
+  거짓이 되고, 기본 역할은 하필 가장 자주 고르는 역할이다.
 - **아래 팀 이름을 모른다.** 덤프에 팀 이름이 없고, 팀 유형 숫자는 U-나이가 아니다 —
   한 세이브에서 10이 중위 20세, 11과 12가 17세, 18이 19세였다. `AcademySide/label`은
   그래서 실제 나이 범위로 이름을 만든다.
