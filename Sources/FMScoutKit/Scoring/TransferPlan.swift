@@ -123,6 +123,11 @@ public struct TransferPlan: Sendable {
         public let fitness: TransferPlan.Fitness
         /// 몇 해 동안 지금 우리 최고보다 나은가. 6을 넘으면 `nil` — 그 너머는 추정이 무의미하다.
         public let usefulYears: Int?
+        /// **언제부터** 우리 최고보다 나은가. 0이면 지금부터, `nil`이면 여섯 해 안에는 아니다.
+        ///
+        /// `usefulYears`가 "언제까지"라면 이쪽은 "언제부터"다. 둘을 함께 봐야 "지금부터 여섯
+        /// 해"와 "네 해 뒤부터 여섯 해"가 갈린다 — 예전에는 둘 다 `6년 이상` 한 줄이었다.
+        public let betterFromYear: Int?
         /// 이 영입이 자리의 노화를 고치는가. 서른 넘은 주전 자리에 서른 넘은 선수를 넣으면
         /// 같은 문제를 한 번 더 미루는 것이라, 점수와 별개로 말해 준다.
         public let solvesSuccession: Bool
@@ -135,6 +140,7 @@ public struct TransferPlan: Sendable {
                     projected: Double?, monthsLeftOnContract: Int?,
                     registration: SquadRegistration.Verdict?,
                     fitness: TransferPlan.Fitness = .now, usefulYears: Int? = nil,
+                    betterFromYear: Int? = 0,
                     solvesSuccession: Bool = true) {
             self.player = player
             self.age = age
@@ -149,6 +155,7 @@ public struct TransferPlan: Sendable {
             self.registration = registration
             self.fitness = fitness
             self.usefulYears = usefulYears
+            self.betterFromYear = betterFromYear
             self.solvesSuccession = solvesSuccession
         }
     }
@@ -325,17 +332,23 @@ public extension TransferPlan {
                                       growth: curve, aging: aging).score
                 }
                 let nowGood = score >= bar
-                // 3년 뒤에도 낫다 — 다만 그때까지 뛰고 있어야 뜻이 있다.
-                let laterGood = scoreIn(3) >= bar
-                    && careers.expectedRemainingYears(at: age ?? 24,
-                                                      group: PositionGroup(report.position)) >= 3
+                // 언제부터 기준선을 넘는가 — 다만 그때까지 뛰고 있어야 뜻이 있다.
+                // 3년으로 못 박으면 열여섯 살은 원천적으로 걸러진다(도달점이 스물넷 언저리다).
+                let careerYears = careers.expectedRemainingYears(
+                    at: age ?? 24, group: PositionGroup(report.position))
+                var from: Int? = nowGood ? 0 : nil
+                if from == nil {
+                    for y in 1...6 where from == nil {
+                        if scoreIn(y) >= bar && careerYears >= Double(y) { from = y }
+                    }
+                }
+                let laterGood = (from ?? 0) > 0
                 let fitness: Fitness = nowGood && laterGood ? .both : (nowGood ? .now : .later)
 
                 // 몇 해나 쓸 수 있는가 — 우리 최고보다 나은 마지막 해.
                 // **커리어가 먼저 끝난다.** 속성만 보면 서른여덟도 여섯 해를 버티는 것으로
                 // 나오는데, 그 나이의 기대 잔여 연수는 한 해다. 둘 중 짧은 쪽이 답이다.
-                let careerLeft = Int(careers.expectedRemainingYears(
-                    at: age ?? 24, group: PositionGroup(report.position)).rounded())
+                let careerLeft = Int(careerYears.rounded())
                 var useful: Int? = nil
                 for y in 0...6 where scoreIn(y) >= bar { useful = y }
                 useful = useful.map { min($0, careerLeft) }
@@ -351,7 +364,7 @@ public extension TransferPlan {
                                       score: score, percentile: b.percentile(of: score),
                                       improvement: score - current, projected: projected,
                                       monthsLeftOnContract: left, registration: verdict,
-                                      fitness: fitness, usefulYears: useful,
+                                      fitness: fitness, usefulYears: useful, betterFromYear: from,
                                       solvesSuccession: solves))
                 kept += 1
             }
@@ -373,7 +386,8 @@ public extension TransferPlan {
                     projected: better.projected,
                     monthsLeftOnContract: better.monthsLeftOnContract,
                     registration: better.registration, fitness: better.fitness,
-                    usefulYears: better.usefulYears, solvesSuccession: better.solvesSuccession)
+                    usefulYears: better.usefulYears, betterFromYear: better.betterFromYear,
+                    solvesSuccession: better.solvesSuccession)
             } else {
                 merged[t.player.id] = t
                 order.append(t.player.id)

@@ -434,7 +434,7 @@ for side in snapshot.academySides {
     for p in side.players.prefix(12) {
         print("  \(pad(p.player.displayName, 22))\(pad(p.age.map { "\($0)세" } ?? "—", 7))"
               + "\(pad(p.role.koreanName, 22))"
-              + String(format: "%5.1f → %5.1f   ", p.score, p.grown) + p.readiness.koreanName)
+              + String(format: "%5.1f → %5.1f   ", p.score, p.grown) + p.verdict)
     }
 }
 

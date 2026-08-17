@@ -3,7 +3,7 @@ import Foundation
 /// 구단의 아래 팀 선수 한 명 — 오늘이 아니라 **언제 1군에 닿는지**로 읽는 값.
 ///
 /// 1군 선수는 오늘 점수가 곧 값어치지만, 열여섯 살은 오늘 점수로는 아무것도 말해 주지 않는다.
-/// 그래서 여기서는 오늘 점수를 곁들이기만 하고, 줄은 ``readyIn``과 3년 뒤 점수로 세운다.
+/// 그래서 여기서는 오늘 점수를 곁들이기만 하고, 줄은 ``readyIn``과 성장 후 점수로 세운다.
 public struct AcademyProspect: Sendable, Identifiable {
     public let player: Player
     public let age: Int?
@@ -14,15 +14,15 @@ public struct AcademyProspect: Sendable, Identifiable {
     /// 1군 비교군 대비 오늘 위치, 0~100. **유스끼리 견준 값이 아니다** — 열일곱 살이
     /// 열일곱 살 사이에서 몇 등인지는 승격 판단에 쓸 수 없다.
     public let percentile: Double
-    /// 성장이 끝난 뒤의 점수.
-    ///
-    /// **"3년 뒤"가 아니다.** 성장 곡선은 스물셋까지는 연 단위를 구분하지 않는다
-    /// (``Player/projectedRating(for:in:age:growth:aging:)``는 그 나이대에서 `years`를 무시하고
-    /// 성장 완료 시점을 돌려준다). 그래서 이 값에는 연차를 붙이지 않는다 — 열여섯 살의
-    /// "3년 뒤"라고 적었다면 실제로는 열 해 뒤 값이었을 것이다.
+    /// 성장이 끝난 뒤의 점수. 도달점이지 몇 해 뒤가 아니다.
     public let grown: Double
     /// 1군에 낄 수준인가 — 기준선은 이 자리 **주전 다음**이다.
     public let readiness: Readiness
+    /// 그 수준에 닿는 첫 해, 0~6. `nil`이면 여섯 해 안에는 아니다.
+    ///
+    /// 연차를 말할 수 있게 된 것은 성장 곡선이 창을 구분하게 된 다음부터다. 그전에는
+    /// 스물셋 이하에서 몇 해를 묻든 성장 완료 시점이 나와서, 0년 뒤와 6년 뒤가 같은 값이었다.
+    public let readyIn: Int?
 
     public enum Readiness: Int, Sendable, Comparable {
         /// 오늘 이미 그 수준이다.
@@ -44,6 +44,14 @@ public struct AcademyProspect: Sendable, Identifiable {
         }
 
         public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    /// 화면에 그대로 쓰는 한 마디. 여섯 해 안에 닿으면 그 해를 말하고, 그 너머는 해를
+    /// 말하지 않는다 — 열여섯 살의 성장은 여덟아홉 해에 걸쳐 끝나므로, 그때까지 세어 봐야
+    /// 추정만 쌓인다.
+    public var verdict: String {
+        guard let readyIn else { return readiness.koreanName }
+        return readyIn == 0 ? "지금 1군 수준" : "\(readyIn)년 뒤 1군 수준"
     }
 
     public var growth: Double { grown - score }
@@ -146,13 +154,24 @@ public extension Snapshot {
                 case .some(let bar) where grown >= bar: readiness = .afterGrowth
                 default: readiness = .notSoon
                 }
+                // 여섯 해까지만 센다. 그 너머는 이 곡선이 답할 수 있는 범위 밖이다.
+                var readyIn: Int?
+                if let bar, readiness != .notSoon {
+                    for y in 0...6 where readyIn == nil {
+                        let then = p.projectedRating(for: best.role, in: y, age: age,
+                                                     growth: shared.growth,
+                                                     aging: shared.aging).score
+                        if then >= bar { readyIn = y }
+                    }
+                }
                 return AcademyProspect(
                     player: p, age: age, role: best.role, score: best.score,
                     percentile: benchmark(best.role, in: scope).percentile(of: best.score),
-                    grown: max(grown, best.score), readiness: readiness)
+                    grown: max(grown, best.score), readiness: readiness, readyIn: readyIn)
             }
             // 오늘 점수 순이 아니다. 1군에 닿는지가 먼저고, 같으면 성장 후가 높은 쪽이다.
-            .sorted { ($0.readiness, -$0.grown) < ($1.readiness, -$1.grown) }
+            .sorted { ($0.readiness, $0.readyIn ?? 99, -$0.grown)
+                    < ($1.readiness, $1.readyIn ?? 99, -$1.grown) }
             return AcademySide(teamID: teamID, kind: kind, players: prospects)
         }
         // 나이가 많은 팀이 1군에 가깝다. 팀 유형 숫자는 순서가 아니다.
@@ -171,7 +190,8 @@ public extension Snapshot {
     func academyOptions(for position: Position, limit: Int = 3) -> [AcademyProspect] {
         academySides.flatMap(\.players)
             .filter { $0.player.familiarity(position).isPlayable }
-            .sorted { ($0.readiness, -$0.grown) < ($1.readiness, -$1.grown) }
+            .sorted { ($0.readiness, $0.readyIn ?? 99, -$0.grown)
+                    < ($1.readiness, $1.readyIn ?? 99, -$1.grown) }
             .prefix(limit)
             .map { $0 }
     }
@@ -179,6 +199,7 @@ public extension Snapshot {
     var promotionCandidates: [AcademyProspect] {
         academySides.flatMap(\.players)
             .filter { $0.readiness == .now || $0.readiness == .afterGrowth }
-            .sorted { ($0.readiness, -$0.grown) < ($1.readiness, -$1.grown) }
+            .sorted { ($0.readiness, $0.readyIn ?? 99, -$0.grown)
+                    < ($1.readiness, $1.readyIn ?? 99, -$1.grown) }
     }
 }

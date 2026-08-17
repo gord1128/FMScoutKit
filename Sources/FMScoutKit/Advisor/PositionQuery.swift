@@ -167,7 +167,17 @@ public extension Snapshot {
                 }
                 let left = careers.expectedRemainingYears(at: age ?? 24, group: PositionGroup(position))
                 let nowGood = score >= ourBest
-                let laterGood = scoreIn(3) >= ourBest && left >= 3
+                // **언제부터** 우리 최고보다 나은가. 3년으로 못 박아 두면 열여섯 살이 원천적으로
+                // 걸러진다 — 그 나이의 도달점은 스물넷 언저리라 3년 창에 들어오지 않는다.
+                // 곡선이 연 단위를 구분하기 전에는 이 창이 아무 일도 하지 않았으므로(몇 해를
+                // 물어도 도달점이 나왔다) 3년이 그대로 통과했다.
+                var from: Int? = nowGood ? 0 : nil
+                if from == nil {
+                    for y in 1...6 where from == nil {
+                        if scoreIn(y) >= ourBest && left >= Double(y) { from = y }
+                    }
+                }
+                let laterGood = (from ?? 0) > 0
                 // 예전에는 지금 못 미치면 무조건 `.later`를 달았다. 오늘도 아니고 3년 뒤에도
                 // 아닌 선수까지 "장기 자산"이 되던 셈인데, 그때는 필터가 오늘 점수로 막고 있어
                 // 드러나지 않았다. 미래를 열었으니 여기서 갈라야 한다.
@@ -194,7 +204,7 @@ public extension Snapshot {
                     score: score, percentile: bench.percentile(of: score),
                     improvement: score - ourBest, projected: projected,
                     monthsLeftOnContract: months, registration: verdict,
-                    fitness: fitness, usefulYears: useful,
+                    fitness: fitness, usefulYears: useful, betterFromYear: from,
                     solvesSuccession: !((starterAge ?? 0) >= 30 && (age ?? 0) >= 29))
             }
             .prefix(limit)

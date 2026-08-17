@@ -89,10 +89,9 @@ struct AcademyTests {
         #expect(snap.promotionCandidates.map(\.player.id) == [10])
     }
 
-    /// 성장 곡선은 스물셋까지 연 단위를 구분하지 않는다(`years`를 무시하고 성장 완료 값을
-    /// 낸다). 그래서 판정에도 화면 문구에도 연차가 없어야 한다 — 열여섯 살의 "3년 뒤"라고
-    /// 적으면 실제로는 열 해 뒤 값을 그렇게 부르는 셈이다.
-    @Test("유망주 판정에 연차를 붙이지 않는다")
+    /// 연차는 창이 실제로 뜻을 가질 때만 붙는다. 여섯 해 안에 기준선에 닿지 못하면 해를
+    /// 말하지 않고 "성장 후"라고만 한다 — 열여섯 살의 성장은 여덟아홉 해에 걸쳐 끝난다.
+    @Test("여섯 해 밖의 유망주에게 연차를 붙이지 않는다")
     func neverClaimsAYear() {
         // 성장 곡선은 리그 전체에서 만들어진다 — 선수 셋만 넣으면 읽을 기울기가 없어
         // 성장이 0으로 나온다. 그건 제품이 아니라 준비물의 문제다.
@@ -117,9 +116,41 @@ struct AcademyTests {
         else { return #expect(Bool(false), "유망주가 목록에 없다") }
 
         #expect(kid.grown > kid.score)
-        for word in ["년", "3년", "뒤에"] {
-            #expect(kid.readiness.koreanName.contains(word) == false)
+        // 열여섯 살이 스물다섯 언저리에나 닿을 기준선이라, 여섯 해 창 안에서는 못 넘는다.
+        #expect(kid.readiness == .afterGrowth)
+        #expect(kid.readyIn == nil)
+        #expect(kid.verdict == "성장 후 1군 수준")
+        #expect(kid.verdict.contains("년 뒤") == false)
+    }
+
+    /// 연차가 창을 실제로 뜻하게 된 뒤에야 이 값이 의미를 갖는다. 예전에는 스물셋 이하에서
+    /// 몇 해를 묻든 성장 완료 시점이 나와서, 오늘 못 미치는 유망주는 **언제나** `readyIn == 0`
+    /// 이거나 `nil`이었다 — 둘 사이가 없었다.
+    @Test("가까운 유망주에게는 몇 해 뒤인지 말한다")
+    func saysTheYearWhenItMeansOne() {
+        var players = [Player]()
+        var uid: UInt32 = 1000
+        for ability in stride(from: 70, through: 190, by: 5) {
+            for _ in 0..<30 {
+                players.append(at(.st, id: uid, ability: ability, age: 26,
+                                  teamID: 902, squadNumber: Int(uid % 90) + 1,
+                                  club: "Inter", clubReputation: 8000))
+                uid += 1
+            }
         }
+        players += [
+            at(.st, id: 1, ability: 170, age: 27),
+            at(.st, id: 2, ability: 120, age: 25),           // 기준선
+            at(.st, id: 10, ability: 112, potential: 180, age: 20, teamID: 5000,
+               kind: .youth(10), squadNumber: nil),
+        ]
+        let snap = Snapshot(me: team, date: today, players: players)
+        guard let kid = snap.academySides.flatMap(\.players).first(where: { $0.player.id == 10 })
+        else { return #expect(Bool(false), "유망주가 목록에 없다") }
+
+        #expect(kid.readyIn != nil)
+        #expect((kid.readyIn ?? 0) > 0)                        // 오늘은 아니다
+        #expect(kid.verdict == "\(kid.readyIn ?? 0)년 뒤 1군 수준")
     }
 
     /// 유스는 등번호가 없다(우리 33명 중 28명). 등번호를 조건으로 두면 켜도 안 나온다.

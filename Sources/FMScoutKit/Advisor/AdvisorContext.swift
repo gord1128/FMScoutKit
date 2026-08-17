@@ -69,9 +69,7 @@ public enum AdvisorContext {
                     let now: String = String(format: "%.1f", p.score)
                     let then: String = String(format: "%.1f", p.grown)
                     // 기준선은 이 자리 주전 다음이다 — 주전을 넘는다는 말이 아니다.
-                    // 연차는 적지 않는다. 성장 곡선이 스물셋까지는 연 단위를 구분하지 않아서,
-                    // "3년 뒤"라고 쓰면 열여섯 살에게는 열 해 뒤 값을 그렇게 부르는 셈이 된다.
-                    let ready: String = p.readiness.koreanName
+                    let ready: String = p.verdict
                     var bits = [p.player.displayName, age, side, p.role.koreanName]
                     bits.append("적합도 \(now) → 성장 후 \(then)")
                     bits.append(ready)
@@ -124,6 +122,11 @@ public enum AdvisorContext {
         // 애초에 없으므로 이 항목을 적지 않는다 — `nil`을 "6년 이상"으로 읽으면
         // 우리 최고를 한 번도 넘지 못하는 선수가 가장 오래 쓸 선수로 나온다.
         if t.fitness != .depth {
+            // 언제부터와 언제까지를 같이 적는다. "6년 이상" 한 줄만 있으면 지금부터 여섯 해인
+            // 선수와 네 해 뒤에야 넘어서는 선수가 같은 말로 나온다.
+            if let from = t.betterFromYear, from > 0 {
+                bits.append("\(from)년 뒤부터 우리 최고보다 나음")
+            }
             bits.append(t.usefulYears.map { "쓸 수 있는 기간 \($0)년" } ?? "쓸 수 있는 기간 6년 이상")
         }
         if let g = t.projected.map({ $0 - t.score }), g > 0 {

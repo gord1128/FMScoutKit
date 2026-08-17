@@ -130,6 +130,15 @@ public struct DevelopmentCurve: Sendable {
 /// FM development is front-loaded: the bulk of it happens before the mid-twenties and there is
 /// essentially none left at thirty. A thirty-year-old with headroom on paper will not spend it,
 /// so treating raw potential as reachable would recommend the wrong players.
+///
+/// **이 값은 "이 나이부터 앞으로 쓸 수 있는 몫"이다.** 두 나이의 값을 빼면 그 사이에 쓰는
+/// 몫이 나오고(``Player/projectedAttributes(using:age:after:)``), 그게 연 단위 성장 경로다.
+/// 서른하나에서 0이 되므로, 창을 충분히 길게 잡으면 언제나 성장 완료 시점과 정확히 같아진다 —
+/// 연 단위를 넣어도 도달점은 한 톨도 움직이지 않는다는 뜻이다.
+///
+/// 대신 한 해짜리 창은 구간 안에서 평평하다. 열여덟에서 열아홉은 같은 구간이라 0이고,
+/// 스물에서 스물하나로 넘어갈 때 10%가 한꺼번에 들어온다. 세 해 이상은 어느 나이에서
+/// 출발하든 구간을 넘으므로, 이 앱이 실제로 묻는 창(3년·6년)에서는 평평한 자리가 없다.
 public func realisationFactor(age: Int) -> Double {
     switch age {
     case ..<18: 1.00
@@ -154,9 +163,21 @@ public extension Player {
     /// he can reach — so his own shape is preserved. A quick, poor-finishing winger stays quick;
     /// he does not regress towards the average just because the average is his benchmark.
     /// Attributes never fall, and never pass FM's ceiling of 100.
-    func projectedAttributes(using curve: DevelopmentCurve, age: Int?) -> [Int] {
+    ///
+    /// - Parameter years: 몇 해 뒤인가. 생략하면 **성장이 끝난 뒤**다.
+    ///
+    ///   넣으면 그 창에서 실제로 쓰는 몫만 센다. 예전에는 이 매개변수가 아예 없어서, 몇 해
+    ///   뒤를 묻는 자리들이 전부 도달점을 받아 갔다 — 열여섯 살의 "3년 뒤"가 실제로는
+    ///   열 해 뒤 값이었고, 그래서 `쓸 수 있는 기간`도 `장기 자산` 판정도 어린 선수에게는
+    ///   창과 무관한 값이었다. 창을 길게 잡으면 생략했을 때와 정확히 같은 값이 나온다.
+    func projectedAttributes(using curve: DevelopmentCurve, age: Int?,
+                             after years: Int? = nil) -> [Int] {
         let group = bestPosition.map(PositionGroup.init) ?? .centralMid
-        let realisable = realisationFactor(age: age ?? 24)
+        let now = age ?? 24
+        // 이 창에서 쓰는 몫 = 지금부터 쓸 수 있는 몫 − 그때부터 쓸 수 있는 몫.
+        let realisable = years.map { y in
+            max(0, realisationFactor(age: now) - realisationFactor(age: now &+ max(0, min(y, 200))))
+        } ?? realisationFactor(age: now)
         let target = Double(currentAbility)
             + Double(max(0, potentialAbility - currentAbility)) * realisable
         guard target > Double(currentAbility) else { return rawAttributes }
@@ -177,8 +198,11 @@ public extension Player {
     ///
     /// The number the user sees is a role score like any other; the ceiling that produced it
     /// never leaves this module.
-    func projectedRating(for role: Role, using curve: DevelopmentCurve, age: Int?) -> RoleRating {
-        withAttributes(projectedAttributes(using: curve, age: age)).rating(for: role)
+    ///
+    /// - Parameter years: 몇 해 뒤인가. 생략하면 성장이 끝난 뒤다.
+    func projectedRating(for role: Role, using curve: DevelopmentCurve, age: Int?,
+                         after years: Int? = nil) -> RoleRating {
+        withAttributes(projectedAttributes(using: curve, age: age, after: years)).rating(for: role)
     }
 
     /// 같은 선수, 속성만 다른 사본. 미래를 재는 모든 곳이 이걸 쓴다 —

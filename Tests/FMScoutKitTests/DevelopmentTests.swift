@@ -18,6 +18,38 @@ struct DevelopmentTests {
         #expect(zip(series, series.dropFirst()).allSatisfy { $0 >= $1 })
     }
 
+    /// 몇 해 뒤를 묻는 자리들이 오랫동안 **창을 버리고** 도달점을 받아 갔다: 스물셋 이하면
+    /// `years`가 무시돼 0년 뒤와 6년 뒤가 같은 값이었다. 열여섯 살의 "3년 뒤"가 실제로는
+    /// 열 해 뒤였다는 뜻이고, 그 위에 얹힌 `쓸 수 있는 기간`·`장기 자산` 판정도 같이 틀렸다.
+    @Test("몇 해 뒤인지가 실제로 값을 바꾼다")
+    func theWindowActuallyMoves() {
+        let curve = DevelopmentCurve(players: league())
+        let aging = AgeCurve(players: league(),
+                             today: FMDate(packed: UInt32(2025 << 16 | 100))!)
+        var natural = [Int](repeating: 1, count: 15)
+        natural[Position.dc.rawValue] = 20
+        let kid = makePlayer(id: 9100, currentAbility: 100, potentialAbility: 180,
+                             rawAttributeValue: 35, positionRatings: natural)
+        let role = Role.primary(for: .dc)
+        func score(_ years: Int) -> Double {
+            kid.projectedRating(for: role, in: years, age: 17,
+                                growth: curve, aging: aging).score
+        }
+
+        #expect(score(0) == kid.rating(for: role).score)   // 오늘은 오늘이다
+        #expect(score(3) > score(0))
+        #expect(score(6) > score(3))
+        // 창을 충분히 길게 잡으면 도달점과 정확히 같다 — 연 단위를 넣어도 목적지는 안 움직인다.
+        let end = kid.projectedRating(for: role, using: curve, age: 17).score
+        #expect(abs(score(20) - end) < 0.0001)
+        // 스물넷도 남은 여지를 쓴다. 예전에는 여기서 성장이 통째로 사라졌다.
+        let grown = makePlayer(id: 9101, currentAbility: 140, potentialAbility: 180,
+                               rawAttributeValue: 55, positionRatings: natural)
+        #expect(grown.projectedRating(for: role, in: 3, age: 24,
+                                      growth: curve, aging: aging).score
+                > grown.rating(for: role).score)
+    }
+
     @Test("position families cover every position")
     func groups() {
         for p in Position.allCases {

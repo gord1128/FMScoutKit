@@ -84,9 +84,10 @@ public extension Player {
 
     /// 나이만 먹었을 때의 속성. 성장은 여기서 다루지 않는다.
     ///
-    /// **성장과 하락을 한 선수에게 겹쳐 적용하지 않는다.** 스물셋까지는 성장 모델이 답하고,
-    /// 스물여덟부터는 이 곡선이 답하며, 그 사이 네 해는 아무것도 하지 않는다 — 정점 구간이라
-    /// 어느 쪽 모델도 할 말이 없고, 둘을 겹쳐 쓰면 같은 변화를 두 번 세게 된다.
+    /// **경계는 이 함수가 스스로 지킨다.** 스물여덟이 되기 전 구간은 세지 않으므로, 성장
+    /// 모델과 나란히 불러도 같은 변화를 두 번 세지 않는다. 정점 구간(24~27)에서 이 곡선이
+    /// 아무 말도 하지 않는 것은 그대로다 — 그 나이의 변화는 하락이 아니라 남은 성장이고,
+    /// 그건 ``Player/projectedAttributes(using:age:after:)``가 답한다.
     func agedAttributes(from age: Int, by years: Int, using curve: AgeCurve) -> [Int] {
         guard years > 0, age + years > 27 else { return rawAttributes }
         // 스물여덟이 되기 전 구간은 세지 않는다.
@@ -100,14 +101,23 @@ public extension Player {
         return out
     }
 
-    /// 몇 해 뒤 이 역할에서의 점수. 젊으면 성장으로, 정점을 지났으면 하락으로 본다.
+    /// 몇 해 뒤 이 역할에서의 점수. 창 안에서 자라는 만큼 올리고, 스물여덟부터 깎는다.
+    ///
+    /// 예전에는 스물셋 이하면 `years`를 **버리고** 성장 완료 시점을 돌려줬다. 그래서 열여섯
+    /// 살에게 "3년 뒤"를 물으면 열 해 뒤 값이 나왔고, `쓸 수 있는 기간`도 `장기 자산` 판정도
+    /// 창과 무관해졌다 — 0년 뒤와 6년 뒤가 같은 값이었으니 "몇 해나 나은가"라는 질문 자체가
+    /// 성립하지 않았다. 그리고 스물넷부터는 반대로 성장이 통째로 사라져서, 성장 여지가
+    /// 남았다고 표시된 선수가 몇 해 뒤에는 그만큼 자라지 않는 것으로 나왔다.
+    ///
+    /// 이제 두 모델을 창에 대해 순서대로 먹인다. **겹쳐 세지 않는다** — 성장은 남은 여지를
+    /// 나이에 따라 나눠 쓰는 것이고, 하락은 ``agedAttributes(from:by:using:)``이 스스로
+    /// 스물여덟 아래를 세지 않는다. 둘이 만나는 구간은 스물여덟 이후뿐이고, 그때 남은
+    /// 성장 몫은 20%에서 0으로 떨어지는 꼬리라 하락이 이긴다.
     func projectedRating(for role: Role, in years: Int, age: Int?,
                          growth: DevelopmentCurve, aging: AgeCurve) -> RoleRating {
         guard let age else { return rating(for: role) }
-        if age <= 23 {
-            return projectedRating(for: role, using: growth, age: age)
-        }
-        let attrs = agedAttributes(from: age, by: years, using: aging)
+        let grown = projectedAttributes(using: growth, age: age, after: years)
+        let attrs = withAttributes(grown).agedAttributes(from: age, by: years, using: aging)
         return withAttributes(attrs).rating(for: role)
     }
 }
