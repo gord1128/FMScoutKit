@@ -12,7 +12,9 @@ var i = 0
 while i < argv.count {
     if argv[i] == "--as" || argv[i] == "--find" || argv[i] == "--store"
         || argv[i] == "--ask" || argv[i] == "--context" { i += 2; continue }
-    if argv[i] == "--snapshots" || argv[i] == "--diff" { i += 1; continue }
+    if argv[i] == "--snapshots" || argv[i] == "--diff" || argv[i] == "--cohort" {
+        i += 1; continue
+    }
     if !argv[i].hasPrefix("-") { positional.append(argv[i]) }
     i += 1
 }
@@ -111,6 +113,44 @@ if CommandLine.arguments.contains("--snapshots") {
               + "\(pad("\(r.byteCount / 1024 / 1024)MB", 8))"
               + "읽음 \(fmt.localizedString(for: r.capturedAt, relativeTo: Date()))")
     }
+    exit(0)
+}
+
+// 성장 모델을 고치기 위한 자료. 화면에 쓰는 값이 아니라 **모델을 재는 값**이다.
+//
+// 지금 모델의 성장·노화는 전부 단면 자료라 살아남은 쪽만 본다. 이 명령은 같은 선수를 두
+// 시점에서 견줘 진짜 변화를 낸다. 시즌이 쌓여 구간이 여럿이 되고 값이 안정되면, 그때
+// `realisationFactor`를 이 표로 갈아 끼운다.
+if CommandLine.arguments.contains("--cohort") {
+    let pairs = store.cohortIntervals()
+    print("\n  성장 코호트 — 같은 선수를 따라간 실제 변화 (연 환산)")
+    print("  " + String(repeating: "─", count: 82))
+    if pairs.isEmpty {
+        print("  잴 수 있는 구간이 없습니다. 서로 150일 이상 떨어진 스냅샷이 두 벌 필요합니다.")
+        print("  지금 보관: \(store.all().count)벌"
+              + (store.all().count >= 2 ? " (간격이 짧습니다)" : ""))
+        exit(1)
+    }
+    print("  구간이 겹치지 않게 골랐습니다 — 끝점을 공유하면 독립 표본이 아닙니다.\n")
+    for (from, to) in pairs {
+        guard let older = try? store.load(from), let newer = try? store.load(to),
+              let cohort = GrowthCohort(from: older, to: newer) else {
+            print("  \(from.date) → \(to.date): 읽지 못했습니다")
+            continue
+        }
+        print("  \(cohort.from) → \(cohort.to)  ·  \(cohort.days)일  ·  "
+              + "맞물린 선수 \(cohort.matched)명"
+              + (cohort.declineBegins.map { "  ·  하락 시작 \($0)세" } ?? ""))
+        print("  " + String(repeating: "─", count: 82))
+        print("   나이      인원      CA 변화(평균)   중위    남은 여지 대비")
+        for r in cohort.rows where r.age >= 15 && r.age <= 36 {
+            let share = r.realisedShare.map { String(format: "%6.1f%%", $0 * 100) } ?? "     —"
+            print(String(format: "   %2d    %7d      %+7.2f     %+5.1f      %@",
+                         r.age, r.players, r.meanChange, r.medianChange, share))
+        }
+        print("")
+    }
+    print("  사라진 선수(은퇴·DB 이탈)는 셀 수 없으므로 하락은 적게 잡힌 값입니다.")
     exit(0)
 }
 
