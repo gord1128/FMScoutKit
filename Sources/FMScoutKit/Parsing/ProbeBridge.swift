@@ -36,7 +36,7 @@ public struct ProbeBridge: Sendable {
             case .gameNotRunning:
                 "FM26이 실행 중이 아닙니다. 게임을 켜고 세이브를 불러온 뒤 다시 시도하세요."
             case .noResponse(let s):
-                "FMProbe가 \(s)초 동안 응답하지 않았습니다. 게임이 BepInEx로 실행됐는지 확인하세요."
+                "FMProbe가 \(s)초 동안 응답하지 않았습니다. FM26을 껐다 켜고 다시 시도하세요."
             case .dumpUnchanged:
                 "프로브는 응답했지만 덤프가 갱신되지 않았습니다."
             }
@@ -53,12 +53,18 @@ public struct ProbeBridge: Sendable {
         guard isGameRunning() else { throw Failure.gameNotRunning }
 
         let before = modified(dumpURL)
+        // **로그가 언제 것인지도 봐 둔다.** 로그에는 지난 실행의 `done. total` 이 그대로
+        // 남아 있다. 플러그인이 명령 파일을 지운 뒤 로그를 새로 여는 사이에 들여다보면,
+        // 그 옛 완료 표시를 이번 것으로 읽고 아직 쓰이지도 않은 덤프를 확인하러 간다.
+        let logBefore = modified(logURL)
         try write("dump \(Self.playerListRVA)\n")
 
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(400))
             guard !FileManager.default.fileExists(atPath: commandURL.path) else { continue }
+            // 이번 요청 뒤에 쓰인 로그여야 한다.
+            guard let logNow = modified(logURL), logNow != logBefore else { continue }
             guard let log = try? String(contentsOf: logURL, encoding: .utf8),
                   log.contains("done. total") else { continue }
             // 덤프 쓰기가 로그 flush보다 늦을 수 있어 한 박자 둔다.
