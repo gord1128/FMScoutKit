@@ -10,12 +10,22 @@ import Foundation
 /// **한글은 게임 화면에서 그대로 옮겼다** — 지어내지 않았다. 사용자는 FM 과 이 앱을
 /// 나란히 보므로 같은 버릇이 다른 말로 나오면 안 된다.
 ///
+/// **`6,6` 은 남의 표가 틀렸다.** 그쪽은 `does_not_move_into_channels` 라 적어 뒀지만
+/// 실제로는 `페널티 지역 선수` 다. 보유자 119명 중 **스트라이커가 88%**(전체 22%)이고
+/// 결정력 +16.4 · 페널티킥 +15.3 · 헤더 +15.2 · 점프 +12.3 인 반면 마크 −7.4 · 태클 −10.6
+/// 이다. 박스 안에 머무는 포처의 모양이지 수비적 움직임 특성일 수가 없다.
+/// 외부 정본 목록(Glawster/fmsat)에도 `Penalty Box Player` 는 있고
+/// `does not move into channels` 는 없다.
+///
 /// 예순한 자리만 뜻이 있다. 남은 세 자리 중 `6,0`(76명)과 `6,1`(208명)은 **실재하는
 /// 특성이지만 이름을 아직 모른다.** 키미히가 그 증거다 — 덤프에는 비트가 여덟 개인데
 /// 게임의 선수 프로필에는 일곱 개만 나오고, 남는 하나가 `6,1` 이다.
 ///
-/// 이 넷(`6,0`·`6,1`과 이름을 찾은 `7,5`·`7,6`)은 같은 부류다 — 에디터 체크리스트에는
-/// 있지만 **선수 프로필 목록에는 안 나온다**. 이름을 모르는 동안은 켜져 있어도 버린다.
+/// **남은 `6,0`(76명)·`6,1`(208명)은 특성이 아니다.** 서로 독립인 두 목록 — 게임의 에디터
+/// 체크리스트와 외부 정본(Glawster/fmsat) — 이 똑같이 **예순한 가지**를 말하고, 그 예순한
+/// 가지가 나머지 자리를 정확히 채운다. 남는 두 비트는 같은 바이트에 얹힌 다른 깃발이다.
+/// 키미히가 그 증거다: 덤프에는 비트가 여덟 개인데 게임 프로필에는 일곱 개만 나온다.
+/// 그래서 켜져 있어도 버린다.
 ///
 /// **정체를 좁히는 법: 보유자의 능력치가 평균과 얼마나 다른지 본다.** 이 방법은 아는 둘로
 /// 검증했다 — `7,5` 보유자는 프리킥이 +30.5 로, `7,6` 보유자는 페널티킥이 +37.0 으로
@@ -131,8 +141,8 @@ public enum PlayerTrait: String, Sendable, CaseIterable {
     case runsWithBallOften
     /// 공을 드물게 드리블
     case runsWithBallRarely
-    /// 수비수와 풀백 사이로 침투하지 않음
-    case doesNotMoveIntoChannels
+    /// 페널티 지역 선수
+    case penaltyBoxPlayer
     /// 역습을 시작할 때 장거리 스로인 사용
     case usesLongThrowToStartCounterAttacks
     /// 중거리 슛 자제
@@ -212,7 +222,7 @@ public enum PlayerTrait: String, Sendable, CaseIterable {
         case .possessesLongFlatThrow: (6, 2)
         case .runsWithBallOften: (6, 3)
         case .runsWithBallRarely: (6, 4)
-        case .doesNotMoveIntoChannels: (6, 6)
+        case .penaltyBoxPlayer: (6, 6)
         case .usesLongThrowToStartCounterAttacks: (6, 7)
         case .refrainsFromLongShots: (7, 0)
         case .cutsInsideFromLeftWing: (7, 1)
@@ -281,7 +291,7 @@ public enum PlayerTrait: String, Sendable, CaseIterable {
         case .possessesLongFlatThrow: "빠르고 낮게 깔리는 스로인 구사"
         case .runsWithBallOften: "공을 자주 드리블"
         case .runsWithBallRarely: "공을 드물게 드리블"
-        case .doesNotMoveIntoChannels: "수비수와 풀백 사이로 침투하지 않음"
+        case .penaltyBoxPlayer: "페널티 지역 선수"
         case .usesLongThrowToStartCounterAttacks: "역습을 시작할 때 장거리 스로인 사용"
         case .refrainsFromLongShots: "중거리 슛 자제"
         case .cutsInsideFromLeftWing: "왼쪽 측면에서 중앙으로 침투"
