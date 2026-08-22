@@ -165,8 +165,7 @@ public extension Snapshot {
                     p.projectedRating(for: role, in: years, age: age,
                                       growth: curve, aging: aging).score
                 }
-                let left = careers.expectedRemainingYears(at: age ?? 24, group: PositionGroup(position),
-                                                          ability: p.currentAbility)
+                let left = careers.expectedRemainingYears(at: age ?? 24, group: PositionGroup(position))
                 let nowGood = score >= ourBest
                 // **언제부터** 우리 최고보다 나은가. 3년으로 못 박아 두면 열여섯 살이 원천적으로
                 // 걸러진다 — 그 나이의 도달점은 스물넷 언저리라 3년 창에 들어오지 않는다.

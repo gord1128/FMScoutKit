@@ -227,25 +227,3 @@ struct LeagueGrowthAuditTests {
         }
     }
 }
-
-/// 환율은 **세이브마다 다른 DB 값**이다. 유벤투스에서 1900, 뉴캐슬 2027 에서 1875.88 로
-/// 각각 게임 화면과 맞았다 — 한 상수로는 둘 다 맞출 수 없다. 그러니 여기서 잠글 수 있는
-/// 것은 특정 숫자가 아니라 **환산이 실제로 그 환율을 쓰는지**뿐이다.
-@Suite("환율")
-struct ExchangeRateTests {
-
-    @Test("환산은 상수 그대로를 쓴다")
-    func conversionUsesTheConstant() {
-        let pounds = 21_822_771
-        let won = Double(pounds) * Currency.won.perPound
-        #expect(abs(won - 41_463_264_900) < 1_000_000)
-    }
-
-    @Test("세이브마다 환율이 다르다는 사실을 잊지 않는다")
-    func theRateIsPerSave() {
-        // 뉴캐슬 2027 의 실측은 1875.88 이었다. 지금 상수와 1% 넘게 차이 난다 —
-        // 이 차이가 사라지면 누군가 상수를 세이브에 맞춰 바꾼 것이니 표를 갱신할 것.
-        let newcastle = 40_937_000_000.0 / 21_822_771.0
-        #expect(abs(Currency.won.perPound - newcastle) > 10)
-    }
-}

@@ -67,8 +67,7 @@ public struct Succession: Sendable {
             /// 그때까지 뛰고 있어야 점수가 뜻이 있다.
             func scoreLater(_ p: Player) -> Double? {
                 let a = snapshot.age(of: p)
-                guard careers.expectedRemainingYears(at: a ?? 24, group: PositionGroup(pos),
-                                                     ability: p.currentAbility) >= Double(horizon)
+                guard careers.expectedRemainingYears(at: a ?? 24, group: PositionGroup(pos)) >= Double(horizon)
                 else { return nil }
                 return p.projectedRating(for: role, in: horizon, age: a,
                                          growth: growth, aging: aging).score
