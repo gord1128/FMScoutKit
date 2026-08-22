@@ -290,6 +290,8 @@ struct RawPlayer: Decodable {
     let tt: Int?          // 팀 유형 — FMProbe 1.17 이전 덤프엔 없음
     let sw: Int?          // 구단 스쿼드 명단으로 확인된 소속 — FMProbe 1.23 이전 덤프엔 없음
     let at: [Int], po: [Int], pers: [Int]
+    let ss: [Int]?        // 시즌 요약 — 출전이 없으면 아예 없다 (FMProbe 1.31~)
+    let sb: [Int]?        // 시즌 상세 60칸
 }
 
 extension Player {
@@ -332,7 +334,8 @@ extension Player {
             transferStatus: TransferStatus(flags: r.cflag),
             rawAttributes: r.at,
             positionRatings: r.po,
-            personalityValues: r.pers
+            personalityValues: r.pers,
+            season: r.ss.flatMap { SeasonStats(summary: $0, detail: r.sb) }
         )
     }
 }

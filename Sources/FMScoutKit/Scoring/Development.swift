@@ -312,7 +312,7 @@ public extension Player {
             weeklyWage: weeklyWage, contractExpiry: contractExpiry, squadNumber: squadNumber,
             transferStatus: transferStatus,
             rawAttributes: attrs, positionRatings: positionRatings,
-            personalityValues: personalityValues)
+            personalityValues: personalityValues, season: season)
     }
 }
 

@@ -83,6 +83,12 @@ public struct Player: Identifiable, Sendable {
     /// Personality traits 1...20, indexed by ``Personality``.
     public let personalityValues: [Int]
 
+    /// 이번 시즌 리그 기록. 한 경기도 안 뛰었거나 FMProbe 1.31 이전 덤프면 `nil`이다.
+    ///
+    /// 능력치는 선수가 무엇을 **할 수 있는지**를 말하고, 이쪽은 실제로 무엇을 **했는지**를
+    /// 말한다. 둘이 갈리는 선수가 판단이 필요한 선수다.
+    public let season: SeasonStats?
+
     // ── attribute access ────────────────────────────────────────────────────
 
     /// Displayed value, 1...20 — what FM shows.
