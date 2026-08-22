@@ -121,6 +121,44 @@ if CommandLine.arguments.contains("--snapshots") {
 // 지금 모델의 성장·노화는 전부 단면 자료라 살아남은 쪽만 본다. 이 명령은 같은 선수를 두
 // 시점에서 견줘 진짜 변화를 낸다. 시즌이 쌓여 구간이 여럿이 되고 값이 안정되면, 그때
 // `realisationFactor`를 이 표로 갈아 끼운다.
+if CommandLine.arguments.contains("--production") {
+    let league = snapshot.me.league
+    let pool = snapshot.pool(.league(league))
+    print("\n  능력치와 실제 생산량이 갈리는 선수 — \(league)")
+    print("  " + String(repeating: "─", count: 84))
+
+    var rows: [(Player, ProductionVerdict)] = []
+    for p in snapshot.players where p.league == league {
+        guard let role = p.bestRole()?.role,
+              let v = ProductionVerdict(player: p, role: role, pool: pool) else { continue }
+        rows.append((p, v))
+    }
+    guard !rows.isEmpty else {
+        print("  판정할 수 있는 선수가 없습니다 — 시즌 기록이 실린 덤프가 필요합니다(FMProbe 1.31~).")
+        exit(1)
+    }
+    let floor = rows[0].1
+    print("  표본 \(rows.count)명 · 판정을 받으려면 최소 \(ProductionBenchmark(role: floor.role, pool: pool).minimumMinutes)분")
+    print("  격차 = 평점 백분위 − 능력치 백분위. 양수면 능력치가 말하는 것보다 잘하고 있다는 뜻입니다.\n")
+
+    func table(_ title: String, _ list: [(Player, ProductionVerdict)]) {
+        print("  \(title)")
+        print("   이름                  나이  역할              능력치   평점   격차   출전분")
+        for (p, v) in list.prefix(10) {
+            let age = snapshot.date.flatMap { p.age(on: $0) }
+            print(String(format: "   %@ %@  %@ %5.0f%% %5.0f%%  %+5.0f  %5d",
+                         p.displayName.padding(toLength: 20, withPad: " ", startingAt: 0),
+                         age.map { String(format: "%3d", $0) } ?? "  —",
+                         v.role.koreanName.padding(toLength: 16, withPad: " ", startingAt: 0),
+                         v.abilityPercentile, v.productionPercentile, v.gap, v.minutes))
+        }
+        print("")
+    }
+    table("── 능력치보다 잘하고 있다 ──", rows.sorted { $0.1.gap > $1.1.gap })
+    table("── 능력치만큼 못하고 있다 ──", rows.sorted { $0.1.gap < $1.1.gap })
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--cohort") {
     let pairs = store.cohortIntervals()
     print("\n  성장 코호트 — 같은 선수를 따라간 실제 변화 (연 환산)")
