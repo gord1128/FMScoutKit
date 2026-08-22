@@ -29,11 +29,20 @@ struct TraitTests {
 
     @Test("뜻이 없는 비트는 버린다")
     func ignoresUndefinedBits() {
-        // 6번 바이트의 0·1·5번, 7번 바이트의 5·6번 자리는 어떤 특성도 아니다.
+        // 6번 바이트의 0·1·5번만 어떤 특성도 아니다. 7번 바이트의 5·6번은 프리킥·페널티킥
+        // 요구로 밝혀졌다 — 남의 오프셋 표에는 없고 게임 목록에만 있던 둘이다.
         var bytes = [Int](repeating: 0, count: 8)
         bytes[6] = 0b0010_0011
-        bytes[7] = 0b0110_0000
         #expect(PlayerTrait.decode(bytes).isEmpty)
+    }
+
+    @Test("표에 없던 프리킥·페널티킥 요구를 읽는다")
+    func readsTheTwoTraitsMissingFromTheTable() {
+        var fk = [Int](repeating: 0, count: 8); fk[7] = 1 << 5
+        var pk = [Int](repeating: 0, count: 8); pk[7] = 1 << 6
+        #expect(PlayerTrait.decode(fk) == [.asksToTakeFreeKicks])
+        #expect(PlayerTrait.decode(pk) == [.asksToTakePenalties])
+        #expect(PlayerTrait.asksToTakeFreeKicks.koreanName == "프리킥을 차게 해 달라고 요구")
     }
 
     @Test("길이가 맞지 않으면 읽지 않는다")
@@ -41,11 +50,11 @@ struct TraitTests {
         #expect(PlayerTrait.decode([1, 2, 3]).isEmpty)
     }
 
-    @Test("쉰아홉 가지가 모두 서로 다른 자리를 쓴다")
+    @Test("예순한 가지가 모두 서로 다른 자리를 쓴다")
     func everyTraitHasItsOwnBit() {
-        #expect(PlayerTrait.allCases.count == 59)
+        #expect(PlayerTrait.allCases.count == 61)
         let slots = Set(PlayerTrait.allCases.map { $0.byte * 8 + $0.bit })
-        #expect(slots.count == 59)
+        #expect(slots.count == 61)
         #expect(PlayerTrait.allCases.allSatisfy { !$0.koreanName.isEmpty })
     }
 

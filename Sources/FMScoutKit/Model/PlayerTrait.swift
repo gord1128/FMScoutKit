@@ -7,130 +7,148 @@ import Foundation
 /// 점수가 같은 둘을 가를 때 이쪽을 본다.
 ///
 /// 게임은 여덟 바이트짜리 비트맵으로 들고 있고 (바이트, 비트) 짝이 곧 이름이다.
-/// 쉰아홉 자리만 뜻이 있고 나머지 다섯 자리는 비어 있다 — 켜져 있어도 버린다.
+/// **한글은 게임 화면에서 그대로 옮겼다** — 지어내지 않았다. 사용자는 FM 과 이 앱을
+/// 나란히 보므로 같은 버릇이 다른 말로 나오면 안 된다.
+///
+/// 예순한 자리만 뜻이 있다. 남은 세 자리(`6,0`·`6,1`·`6,5`) 중 둘은 실제로 쓰이지만
+/// (108,635명 중 284명) 무엇인지 아직 모른다 — 켜져 있어도 버린다.
+///
+/// **버리는 것이 맞다는 것을 게임 화면으로 확인했다.** 해리 케인은 비트가 여섯 개
+/// 켜져 있는데 선호 플레이 목록에는 다섯 개만 나온다. 이름 있는 다섯이 화면의 다섯과
+/// 정확히 같았다.
 ///
 /// 이름은 Swift Testing 의 `Trait` 프로토콜과 부딪히지 않도록 `PlayerTrait` 이다.
 public enum PlayerTrait: String, Sendable, CaseIterable {
-    /// 왼쪽 측면 드리블 돌파
+    /// 왼쪽 측면 돌파 선호
     case runsWithBallDownLeft
-    /// 오른쪽 측면 드리블 돌파
+    /// 오른쪽 측면 돌파 선호
     case runsWithBallDownRight
-    /// 중앙 드리블 돌파
+    /// 경기장 중앙으로 드리블함
     case runsWithBallDownCenter
-    /// 상대 박스 침투
+    /// 페널티 박스 안으로 침투 선호
     case getsIntoOppositionArea
-    /// 채널 침투
+    /// 수비수와 풀백 사이로 침투
     case movesIntoChannels
-    /// 기회 되면 전진
+    /// 가능할 때마다 최전방으로 침투 선호
     case getsForwardWheneverPossible
-    /// 짧고 간결한 패스
+    /// 짧고 간단한 패스 선호
     case playsShortSimplePasses
-    /// 결정적 패스 시도
+    /// 스루패스를 자주 시도
     case triesKillerBallsOften
-    /// 중거리 슛 시도
+    /// 중거리 슛 선호
     case shootsFromDistance
-    /// 강한 슛
+    /// 강력한 슛 선호
     case shootsWithPower
-    /// 구석을 노리는 슛
+    /// 정확한 슛 선호
     case placesShots
-    /// 감아 차기
+    /// 휘어차는 슛 선호
     case curlsBall
-    /// 골키퍼 제치기
+    /// 골키퍼를 제치는 것을 선호
     case likesToRoundKeeper
-    /// 오프사이드 트랩 돌파
+    /// 오프사이드 트랩 돌파를 선호
     case likesToBreakOffsideTrap
-    /// 아웃프런트 사용
+    /// 아웃프론트킥 선호
     case usesOutsideOfFoot
-    /// 상대 밀착 마크
+    /// 상대 선수를 엄격하게 마크
     case marksOpponentTightly
-    /// 상대 도발
+    /// 상대 선수를 거칠게 대하는 것을 선호
     case windsUpOpponents
-    /// 심판 항의
+    /// 심판과 언쟁하는 것을 선호
     case arguesWithOfficials
-    /// 등지고 볼 간수
+    /// 골문을 등지는 것을 선호
     case playsWithBackToGoal
-    /// 내려와 볼 받기
+    /// 공을 받기 위해 포지션보다 내려옴
     case comesDeepToGetBall
-    /// 원투 패스
+    /// 2대1 패스 선호
     case playsOneTwos
-    /// 로빙 슛
+    /// 골키퍼를 넘기는 로빙 슛 선호
     case likesToLobKeeper
-    /// 템포 조율
+    /// 템포 조절을 선호
     case dictatesTempo
-    /// 오버헤드 킥 시도
+    /// 오버헤드킥을 시도
     case attemptsOverheadKicks
-    /// 슛보다 패스
+    /// 득점보다는 패스하는 것을 선호
     case looksForPassRatherThanScoring
-    /// 스루패스 자제
+    /// 스루패스 하지 않는 것을 선호
     case playsNoThroughBalls
-    /// 볼 잡고 지연
+    /// 공을 가지면 잠시 멈추는 플레이 선호
     case stopsPlay
-    /// 밀어 놓고 돌파
+    /// 공을 차놓고 상대를 제치는 것을 선호
     case knocksBallPastOpponent
-    /// 오른발로 옮긴 뒤 드리블
+    /// 공을 몰기 전 오른발에 공을 가지려고 시도
     case movesBallToRightFootBeforeDribble
-    /// 왼발로 옮긴 뒤 드리블
+    /// 공을 몰기 전 왼발에 공을 가지려고 시도
     case movesBallToLeftFootBeforeDribble
-    /// 볼 오래 소유
+    /// 공을 오래 소유하는 것을 선호
     case dwellsOnBall
-    /// 뒤늦은 박스 침투
+    /// 필요 시 상대 페널티 박스에 한 박자 늦게 침투하는 것을 선호
     case arrivesLateInOpponentsArea
-    /// 압박 속 탈압박 시도
+    /// 위기 상황을 벗어나기 위해 개인기를 자주 시도
     case triesToPlayWayOutOfTrouble
-    /// 항상 후방 대기
+    /// 항상 후방에 있는 것을 선호
     case staysBackAtAllTimes
-    /// 약발 회피
+    /// 약한 발을 사용하지 않는 것을 선호
     case avoidsUsingWeakerFoot
-    /// 개인기 시도
+    /// 현란한 개인기를 자주 시도
     case triesTricks
-    /// 장거리 프리킥 시도
+    /// 먼 거리에서 프리킥 시 슛을 자주 시도
     case triesLongRangeFreeKicks
-    /// 뛰어드는 태클
+    /// 슬라이딩 태클 선호
     case divesIntoTackles
-    /// 뛰어들지 않는 태클
+    /// 슬라이딩 태클을 하지 않는 것을 선호
     case doesNotDiveIntoTackles
-    /// 양 측면에서 안으로 파고들기
+    /// 양쪽 측면에서 중앙으로 침투
     case cutsInsideFromBothWings
-    /// 터치라인 붙어 뛰기
+    /// 터치라인을 따라 움직이는 것을 선호
     case hugsLine
-    /// 관중 호응 유도
+    /// 관중들을 열광시키는 행동 선호
     case getsCrowdGoing
-    /// 원터치 슛 시도
+    /// 빠른 박자에 슛을 자주 시도
     case triesFirstTimeShots
-    /// 긴 패스 시도
+    /// 긴 패스를 자주 시도
     case triesLongRangePasses
-    /// 발밑 패스 선호
+    /// 패스를 발밑으로 받는 것을 선호
     case likesBallPlayedIntoFeet
-    /// 강한 프리킥
+    /// 프리킥 시 강력한 슛 선호
     case hitsFreeKickWithPower
-    /// 반복 돌파 시도
+    /// 상대를 여러 차례 속이는 것을 선호
     case likesToBeatManRepeatedly
-    /// 반대 측면 전환
+    /// 공을 넓은 지역으로 보내는 것을 선호
     case likesToSwitchBallToOtherFlank
-    /// 길고 낮은 스로인
+    /// 빠르고 낮게 깔리는 스로인 구사
     case possessesLongFlatThrow
-    /// 드리블 자주
+    /// 공을 자주 드리블
     case runsWithBallOften
-    /// 드리블 자제
+    /// 공을 드물게 드리블
     case runsWithBallRarely
-    /// 채널 침투 안 함
+    /// 수비수와 풀백 사이로 침투하지 않음
     case doesNotMoveIntoChannels
-    /// 롱스로로 역습 시작
+    /// 역습을 시작할 때 장거리 스로인 사용
     case usesLongThrowToStartCounterAttacks
     /// 중거리 슛 자제
     case refrainsFromLongShots
-    /// 왼쪽에서 안으로 파고들기
+    /// 왼쪽 측면에서 중앙으로 침투
     case cutsInsideFromLeftWing
-    /// 오른쪽에서 안으로 파고들기
+    /// 오른쪽 측면에서 중앙으로 침투
     case cutsInsideFromRightWing
     /// 얼리 크로스
     case crossesEarly
-    /// 후방에서 볼 운반
+    /// 수비 진영에서 드리블하기
     case bringsBallOutOfDefense
-    /// 발로 처리하는 골키퍼
+    /// 프리킥을 차게 해 달라고 요구
+    case asksToTakeFreeKicks
+    /// 페널티킥을 차게 해 달라고 요구
+    case asksToTakePenalties
+    /// 발로 공을 다룸
     case playsBallWithFeet
 
     /// 비트맵에서의 자리.
+    ///
+    /// `7,5`·`7,6` 은 남의 오프셋 표에 아예 없던 자리다. 게임의 특성 목록에는 있는데
+    /// 표에는 없어서 비트를 실측으로 찾았다 — 화면에 체크된 네 특성을 모두 가진 선수가
+    /// 108,635명 중 **해리 윌슨 한 명**이었고, 그의 남는 비트가 `7,5` 였다.
+    /// `7,6` 은 케인·이반 토니처럼 페널티를 도맡는 선수들에게 붙어 있고, 케인은 `7,5`
+    /// 없이 `7,6` 만 갖는다 — 바이에른에서 페널티는 차고 프리킥은 안 차는 것과 맞는다.
     var slot: (byte: Int, bit: Int) {
         switch self {
         case .runsWithBallDownLeft: (0, 0)
@@ -191,6 +209,8 @@ public enum PlayerTrait: String, Sendable, CaseIterable {
         case .cutsInsideFromRightWing: (7, 2)
         case .crossesEarly: (7, 3)
         case .bringsBallOutOfDefense: (7, 4)
+        case .asksToTakeFreeKicks: (7, 5)
+        case .asksToTakePenalties: (7, 6)
         case .playsBallWithFeet: (7, 7)
         }
     }
@@ -200,65 +220,67 @@ public enum PlayerTrait: String, Sendable, CaseIterable {
 
     public var koreanName: String {
         switch self {
-        case .runsWithBallDownLeft: "왼쪽 측면 드리블 돌파"
-        case .runsWithBallDownRight: "오른쪽 측면 드리블 돌파"
-        case .runsWithBallDownCenter: "중앙 드리블 돌파"
-        case .getsIntoOppositionArea: "상대 박스 침투"
-        case .movesIntoChannels: "채널 침투"
-        case .getsForwardWheneverPossible: "기회 되면 전진"
-        case .playsShortSimplePasses: "짧고 간결한 패스"
-        case .triesKillerBallsOften: "결정적 패스 시도"
-        case .shootsFromDistance: "중거리 슛 시도"
-        case .shootsWithPower: "강한 슛"
-        case .placesShots: "구석을 노리는 슛"
-        case .curlsBall: "감아 차기"
-        case .likesToRoundKeeper: "골키퍼 제치기"
-        case .likesToBreakOffsideTrap: "오프사이드 트랩 돌파"
-        case .usesOutsideOfFoot: "아웃프런트 사용"
-        case .marksOpponentTightly: "상대 밀착 마크"
-        case .windsUpOpponents: "상대 도발"
-        case .arguesWithOfficials: "심판 항의"
-        case .playsWithBackToGoal: "등지고 볼 간수"
-        case .comesDeepToGetBall: "내려와 볼 받기"
-        case .playsOneTwos: "원투 패스"
-        case .likesToLobKeeper: "로빙 슛"
-        case .dictatesTempo: "템포 조율"
-        case .attemptsOverheadKicks: "오버헤드 킥 시도"
-        case .looksForPassRatherThanScoring: "슛보다 패스"
-        case .playsNoThroughBalls: "스루패스 자제"
-        case .stopsPlay: "볼 잡고 지연"
-        case .knocksBallPastOpponent: "밀어 놓고 돌파"
-        case .movesBallToRightFootBeforeDribble: "오른발로 옮긴 뒤 드리블"
-        case .movesBallToLeftFootBeforeDribble: "왼발로 옮긴 뒤 드리블"
-        case .dwellsOnBall: "볼 오래 소유"
-        case .arrivesLateInOpponentsArea: "뒤늦은 박스 침투"
-        case .triesToPlayWayOutOfTrouble: "압박 속 탈압박 시도"
-        case .staysBackAtAllTimes: "항상 후방 대기"
-        case .avoidsUsingWeakerFoot: "약발 회피"
-        case .triesTricks: "개인기 시도"
-        case .triesLongRangeFreeKicks: "장거리 프리킥 시도"
-        case .divesIntoTackles: "뛰어드는 태클"
-        case .doesNotDiveIntoTackles: "뛰어들지 않는 태클"
-        case .cutsInsideFromBothWings: "양 측면에서 안으로 파고들기"
-        case .hugsLine: "터치라인 붙어 뛰기"
-        case .getsCrowdGoing: "관중 호응 유도"
-        case .triesFirstTimeShots: "원터치 슛 시도"
-        case .triesLongRangePasses: "긴 패스 시도"
-        case .likesBallPlayedIntoFeet: "발밑 패스 선호"
-        case .hitsFreeKickWithPower: "강한 프리킥"
-        case .likesToBeatManRepeatedly: "반복 돌파 시도"
-        case .likesToSwitchBallToOtherFlank: "반대 측면 전환"
-        case .possessesLongFlatThrow: "길고 낮은 스로인"
-        case .runsWithBallOften: "드리블 자주"
-        case .runsWithBallRarely: "드리블 자제"
-        case .doesNotMoveIntoChannels: "채널 침투 안 함"
-        case .usesLongThrowToStartCounterAttacks: "롱스로로 역습 시작"
+        case .runsWithBallDownLeft: "왼쪽 측면 돌파 선호"
+        case .runsWithBallDownRight: "오른쪽 측면 돌파 선호"
+        case .runsWithBallDownCenter: "경기장 중앙으로 드리블함"
+        case .getsIntoOppositionArea: "페널티 박스 안으로 침투 선호"
+        case .movesIntoChannels: "수비수와 풀백 사이로 침투"
+        case .getsForwardWheneverPossible: "가능할 때마다 최전방으로 침투 선호"
+        case .playsShortSimplePasses: "짧고 간단한 패스 선호"
+        case .triesKillerBallsOften: "스루패스를 자주 시도"
+        case .shootsFromDistance: "중거리 슛 선호"
+        case .shootsWithPower: "강력한 슛 선호"
+        case .placesShots: "정확한 슛 선호"
+        case .curlsBall: "휘어차는 슛 선호"
+        case .likesToRoundKeeper: "골키퍼를 제치는 것을 선호"
+        case .likesToBreakOffsideTrap: "오프사이드 트랩 돌파를 선호"
+        case .usesOutsideOfFoot: "아웃프론트킥 선호"
+        case .marksOpponentTightly: "상대 선수를 엄격하게 마크"
+        case .windsUpOpponents: "상대 선수를 거칠게 대하는 것을 선호"
+        case .arguesWithOfficials: "심판과 언쟁하는 것을 선호"
+        case .playsWithBackToGoal: "골문을 등지는 것을 선호"
+        case .comesDeepToGetBall: "공을 받기 위해 포지션보다 내려옴"
+        case .playsOneTwos: "2대1 패스 선호"
+        case .likesToLobKeeper: "골키퍼를 넘기는 로빙 슛 선호"
+        case .dictatesTempo: "템포 조절을 선호"
+        case .attemptsOverheadKicks: "오버헤드킥을 시도"
+        case .looksForPassRatherThanScoring: "득점보다는 패스하는 것을 선호"
+        case .playsNoThroughBalls: "스루패스 하지 않는 것을 선호"
+        case .stopsPlay: "공을 가지면 잠시 멈추는 플레이 선호"
+        case .knocksBallPastOpponent: "공을 차놓고 상대를 제치는 것을 선호"
+        case .movesBallToRightFootBeforeDribble: "공을 몰기 전 오른발에 공을 가지려고 시도"
+        case .movesBallToLeftFootBeforeDribble: "공을 몰기 전 왼발에 공을 가지려고 시도"
+        case .dwellsOnBall: "공을 오래 소유하는 것을 선호"
+        case .arrivesLateInOpponentsArea: "필요 시 상대 페널티 박스에 한 박자 늦게 침투하는 것을 선호"
+        case .triesToPlayWayOutOfTrouble: "위기 상황을 벗어나기 위해 개인기를 자주 시도"
+        case .staysBackAtAllTimes: "항상 후방에 있는 것을 선호"
+        case .avoidsUsingWeakerFoot: "약한 발을 사용하지 않는 것을 선호"
+        case .triesTricks: "현란한 개인기를 자주 시도"
+        case .triesLongRangeFreeKicks: "먼 거리에서 프리킥 시 슛을 자주 시도"
+        case .divesIntoTackles: "슬라이딩 태클 선호"
+        case .doesNotDiveIntoTackles: "슬라이딩 태클을 하지 않는 것을 선호"
+        case .cutsInsideFromBothWings: "양쪽 측면에서 중앙으로 침투"
+        case .hugsLine: "터치라인을 따라 움직이는 것을 선호"
+        case .getsCrowdGoing: "관중들을 열광시키는 행동 선호"
+        case .triesFirstTimeShots: "빠른 박자에 슛을 자주 시도"
+        case .triesLongRangePasses: "긴 패스를 자주 시도"
+        case .likesBallPlayedIntoFeet: "패스를 발밑으로 받는 것을 선호"
+        case .hitsFreeKickWithPower: "프리킥 시 강력한 슛 선호"
+        case .likesToBeatManRepeatedly: "상대를 여러 차례 속이는 것을 선호"
+        case .likesToSwitchBallToOtherFlank: "공을 넓은 지역으로 보내는 것을 선호"
+        case .possessesLongFlatThrow: "빠르고 낮게 깔리는 스로인 구사"
+        case .runsWithBallOften: "공을 자주 드리블"
+        case .runsWithBallRarely: "공을 드물게 드리블"
+        case .doesNotMoveIntoChannels: "수비수와 풀백 사이로 침투하지 않음"
+        case .usesLongThrowToStartCounterAttacks: "역습을 시작할 때 장거리 스로인 사용"
         case .refrainsFromLongShots: "중거리 슛 자제"
-        case .cutsInsideFromLeftWing: "왼쪽에서 안으로 파고들기"
-        case .cutsInsideFromRightWing: "오른쪽에서 안으로 파고들기"
+        case .cutsInsideFromLeftWing: "왼쪽 측면에서 중앙으로 침투"
+        case .cutsInsideFromRightWing: "오른쪽 측면에서 중앙으로 침투"
         case .crossesEarly: "얼리 크로스"
-        case .bringsBallOutOfDefense: "후방에서 볼 운반"
-        case .playsBallWithFeet: "발로 처리하는 골키퍼"
+        case .bringsBallOutOfDefense: "수비 진영에서 드리블하기"
+        case .asksToTakeFreeKicks: "프리킥을 차게 해 달라고 요구"
+        case .asksToTakePenalties: "페널티킥을 차게 해 달라고 요구"
+        case .playsBallWithFeet: "발로 공을 다룸"
         }
     }
 
