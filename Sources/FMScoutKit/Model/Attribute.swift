@@ -126,10 +126,15 @@ public enum HiddenAttribute: Int, CaseIterable, Sendable {
     case injuryProneness = 0x30
     case versatility = 0x31
 
+    /// 화면에 안 나오는 능력치인데도 이름은 게임 안에 있다 — 에디터가 쓴다.
+    ///
+    /// 근거는 `languages.fmf`의 에디터 필드명 블록이다. `Attribute.koreanName`이 근거로 삼는
+    /// 큰 연속 표와는 다른 표이니 헷갈리지 말 것. 지어내면 `빅매치`, `더티함`처럼
+    /// 그럴듯해서 더 위험한 말이 나온다 — 실제로 한 번 그렇게 틀려 있었다.
     public var koreanName: String {
         switch self {
-        case .dirtiness: "더티함";           case .consistency: "꾸준함"
-        case .importantMatches: "빅매치";    case .injuryProneness: "부상 빈도"
+        case .dirtiness: "더티 플레이";        case .consistency: "꾸준함"
+        case .importantMatches: "중요 경기";   case .injuryProneness: "부상 빈도"
         case .versatility: "다재다능"
         }
     }
@@ -146,12 +151,18 @@ public enum Personality: Int, CaseIterable, Sendable {
     case adaptability = 0, ambition, loyalty, pressure,
          professionalism, sportsmanship, temperament, controversy
 
+    /// 이름의 출처는 `languages.fmf`의 에디터 필드명 블록이다.
+    ///
+    /// 거기서는 `포부 / 논쟁성 / 의리 / 프로 의식 / 스포츠맨십 / 참을성`이 계약·국적 같은
+    /// 다른 에디터 필드명과 한 줄로 이어져 나온다. `Temperament`를 `기질`,
+    /// `Controversy`를 `논란`으로 적어 두었던 적이 있는데, 둘 다 뜻은 맞고 게임이 쓰는 말은
+    /// 아니었다. 뜻으로 고르지 말고 파일에서 꺼낼 것.
     public var koreanName: String {
         switch self {
         case .adaptability: "적응력";        case .ambition: "포부"
         case .loyalty: "의리";               case .pressure: "압박감"
         case .professionalism: "프로 의식";  case .sportsmanship: "스포츠맨십"
-        case .temperament: "기질";           case .controversy: "논란"
+        case .temperament: "참을성";         case .controversy: "논쟁성"
         }
     }
 }
