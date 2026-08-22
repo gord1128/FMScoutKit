@@ -227,3 +227,20 @@ struct LeagueGrowthAuditTests {
         }
     }
 }
+
+/// 환율은 게임 DB 값이고 fmf 로 고치지 않는 한 바뀌지 않는다. 그러니 **이 세이브에서
+/// 잰 값이 곧 정답**이고, 화면과 어긋나면 그건 우리 잘못이다.
+@Suite("환율")
+struct ExchangeRateTests {
+
+    @Test("이적 예산이 게임 화면과 맞는다")
+    func matchesTheGameScreen() {
+        // 같은 시점에: 우리가 읽은 £21,822,771 · 게임 화면 409.37억원.
+        #expect(Money.short(21_822_771, in: .won).contains("409"))
+    }
+
+    @Test("환율은 그 두 수에서 나온 값이다")
+    func rateComesFromThatPair() {
+        #expect(abs(Currency.won.perPound - 40_937_000_000.0 / 21_822_771.0) < 0.01)
+    }
+}

@@ -61,12 +61,14 @@ struct BudgetTests {
     }
 
     @Test func moneyReadsTheWayTheGameWritesIt() {
-        // 유벤투스 이적 예산 £23,333,582 — 게임 화면은 원화로 440억대를 보여 준다.
-        #expect(Money.short(23_333_582, in: .won) == "₩443억")
-        // 게임 화면이 "55억"으로 쓰는 그 값이다 — 억 단위를 넘으면 소수점을 버리는 쪽이 맞다.
-        #expect(Money.short(2_885_592, in: .won) == "₩55억")
-        #expect(Money.weekly(369_282, in: .won) == "₩7.0억/주")
-        #expect(Money.short(5_000, in: .won) == "₩950만")
+        // **이 줄들은 자릿수를 재는 시험이지 환율을 재는 시험이 아니다.** 금액은 옛
+        // 유벤투스 세이브에서 가져온 것이라 지금 화면과 대조할 수 없다. 환율이 맞는지는
+        // ExchangeRateTests 가 이번 세이브의 실측으로 따로 본다.
+        #expect(Money.short(23_333_582, in: .won) == "₩438억")
+        // 억 단위를 넘으면 소수점을 버린다.
+        #expect(Money.short(2_885_592, in: .won) == "₩54억")
+        #expect(Money.weekly(369_282, in: .won) == "₩6.9억/주")
+        #expect(Money.short(5_000, in: .won) == "₩938만")
         #expect(Money.short(23_333_582, in: .pound) == "£23M")
         #expect(Money.short(-1_000_000, in: .pound) == "-£1.0M")
     }
