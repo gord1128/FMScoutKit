@@ -56,8 +56,12 @@ public struct SeasonStats: Sendable, Equatable {
 
     /// 90분당으로 환산한다. **경기 수가 아니라 출전 분으로 나눈다** — 교체로 20분씩
     /// 나온 선수를 선발과 나란히 놓으려면 그래야 한다.
-    public func per90(_ total: Int) -> Double {
-        minutes > 0 ? Double(total) * 90.0 / Double(minutes) : 0
+    public func per90(_ total: Int) -> Double { per90(Double(total)) }
+
+    /// 거리·xG 처럼 이미 소수인 값도 같은 잣대로 환산한다. **정수만 환산하고 소수를
+    /// 그대로 두면 한 칸에 두 단위가 섞인다** — 90분당 표에 시즌 총 이동거리가 앉는다.
+    public func per90(_ total: Double) -> Double {
+        minutes > 0 ? total * 90.0 / Double(minutes) : 0
     }
 
     // ── 상세 (덤프의 `sb`) ───────────────────────────────────────────────────
@@ -107,6 +111,41 @@ public struct SeasonStats: Sendable, Equatable {
     public var crossesCompleted: Int { d(57) }
     public var shotsBlocked: Int { d(58) }
     public var headersLost: Int { d(59) }
+
+    // ── 비율 ────────────────────────────────────────────────────────────────
+
+    /// 시도가 없으면 **성공률도 없다.** 0%로 답하면 "한 번도 안 해 봤다"와
+    /// "해 봤는데 다 실패했다"가 같은 얼굴이 된다.
+    private func rate(_ made: Int, _ tried: Int) -> Double? {
+        tried > 0 ? Double(made) / Double(tried) * 100 : nil
+    }
+
+    public var passAccuracy: Double? { rate(passesCompleted, passesAttempted) }
+    public var tackleSuccess: Double? { rate(tacklesCompleted, tacklesAttempted) }
+    public var headerSuccess: Double? { rate(headersWon, headersAttempted) }
+    public var crossAccuracy: Double? { rate(crossesCompleted, crossesAttempted) }
+    public var openPlayCrossAccuracy: Double? { rate(openPlayCrossesCompleted, openPlayCrossesAttempted) }
+    public var pressureSuccess: Double? { rate(pressuresCompleted, pressuresAttempted) }
+    /// 슈팅 중 유효슈팅의 비율.
+    public var shotAccuracy: Double? { rate(shotsOnTarget, shots) }
+    /// 슈팅이 골로 이어진 비율.
+    public var shotConversion: Double? { rate(goals, shots) }
+    /// 패스 중 전진 패스의 비율.
+    public var progressiveShare: Double? { rate(progressivePasses, passesAttempted) }
+    /// 잡은 공 중 잃지 않은 비율.
+    public var possessionKept: Double? {
+        let total = possessionWon + possessionLost
+        return total > 0 ? Double(possessionWon) / Double(total) * 100 : nil
+    }
+
+    /// 기대보다 얼마나 더(또는 덜) 넣었는가. 상세 블록이 없으면 잴 수 없다.
+    ///
+    /// **양수라고 좋은 선수라는 뜻은 아니다** — 표본이 얇으면 운이 대부분이다.
+    /// 시즌이 쌓일수록 0 으로 돌아가는 값이라, 짧은 구간에서는 "지금 잘 풀리고 있다"
+    /// 이상으로 읽지 말 것.
+    public var goalsAboveExpected: Double? {
+        hasDetail ? Double(goals) - expectedGoals : nil
+    }
 
     /// 시즌 동안 뛴 거리(km). 게임은 10배로 저장한다.
     public var distanceKM: Double { Double(d(23)) / 10.0 }

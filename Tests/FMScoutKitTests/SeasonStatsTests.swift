@@ -139,3 +139,60 @@ struct SeasonStatsLiveDumpTests {
         #expect(worst <= 125)
     }
 }
+
+/// 성공률과 90분당. **시즌 중 쌓이는 값을 견줄 수 있게 만드는 것이 여기 전부다** —
+/// 패스 426번 시도한 선수와 120번 시도한 선수를 총량으로 놓으면 비교가 아니다.
+@Suite("시즌 기록 — 비율")
+struct SeasonRateTests {
+
+    private static func stats(_ detail: [Int: Int], minutes: Int = 900) -> SeasonStats {
+        var d = [Int](repeating: 0, count: 60)
+        for (i, v) in detail { d[i] = v }
+        return SeasonStats(summary: [minutes, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 700],
+                           detail: d)!
+    }
+
+    @Test("성공률은 시도가 0이면 값이 없다")
+    func ratesAreNilWithoutAttempts() {
+        let s = Self.stats([:])
+        #expect(s.passAccuracy == nil)
+        #expect(s.tackleSuccess == nil)
+        #expect(s.headerSuccess == nil)
+        #expect(s.crossAccuracy == nil)
+        #expect(s.pressureSuccess == nil)
+        #expect(s.shotAccuracy == nil)
+    }
+
+    @Test("성공률을 백분율로 낸다")
+    func ratesArePercentages() {
+        // 리브라멘투 실측: 패스 426 시도 403 성공 · 태클 25/22 · 헤더 29/23
+        let s = Self.stats([4: 426, 5: 403, 6: 25, 7: 22, 8: 29, 9: 23, 13: 8, 14: 3])
+        #expect(abs(s.passAccuracy! - 94.6) < 0.1)
+        #expect(abs(s.tackleSuccess! - 88.0) < 0.1)
+        #expect(abs(s.headerSuccess! - 79.3) < 0.1)
+        #expect(abs(s.shotAccuracy! - 37.5) < 0.1)
+    }
+
+    @Test("득점이 기대 득점을 얼마나 넘었는가")
+    func overperformanceComparesGoalsToExpectation() {
+        var d = [Int](repeating: 0, count: 60)
+        d[36] = 380                                   // xG 3.80
+        let s = SeasonStats(summary: [900, 10, 10, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 700],
+                            detail: d)!
+        #expect(abs(s.goalsAboveExpected! - 3.2) < 0.001)   // 7골 − 3.8
+    }
+}
+
+@Suite("90분당 — 소수 값")
+struct Per90DoubleTests {
+    @Test("거리처럼 이미 소수인 값도 같은 잣대로 환산된다")
+    func doublesConvertToo() {
+        var d = [Int](repeating: 0, count: 60)
+        d[23] = 870                                     // 87.0 km
+        let s = SeasonStats(summary: [588, 8, 7, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 571],
+                            detail: d)!
+        // 87.0km / 588분 → 90분당 13.3km
+        #expect(abs(s.per90(s.distanceKM) - 87.0 * 90 / 588) < 0.001)
+        #expect(abs(s.per90(s.distanceKM) - 13.31) < 0.01)
+    }
+}
