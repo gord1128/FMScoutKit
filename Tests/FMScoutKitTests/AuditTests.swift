@@ -1,0 +1,229 @@
+import Testing
+import Foundation
+@testable import FMScoutKit
+
+/// 이 기계의 진짜 덤프로 기존 계층 전체에 불변식을 건다. 진단을 출력하는 것이 목적이라
+/// 실패를 세게 걸지 않는다 — 숫자를 보고 사람이 판단한다.
+@Suite("감사")
+struct AuditTests {
+    nonisolated(unsafe) static let snap: Snapshot? = {
+        let u = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/FMScoutKit/probe/fmdump.json")
+        return FileManager.default.fileExists(atPath: u.path) ? try? DumpLoader.load(from: u) : nil
+    }()
+
+    @Test("나이·날짜")
+    func ages() throws {
+        guard let s = Self.snap else { return }
+        let ages = s.players.compactMap { s.age(of: $0) }
+        let odd = ages.filter { $0 < 14 || $0 > 50 }
+        print("  나이 있는 선수 \(ages.count) · 범위 \(ages.min()!)~\(ages.max()!) · 벗어남 \(odd.count)")
+        let noDOB = s.players.filter { $0.birthDate == nil }
+        print("  생일 없음 \(noDOB.count)")
+    }
+
+    @Test("금액 센티널")
+    func money() throws {
+        guard let s = Self.snap else { return }
+        print("  가이드가 3억 파운드 센티널 잔존 \(s.players.filter { $0.guideValue == 300_000_000 }.count)")
+        print("  가이드가 음수/거대 \(s.players.filter { $0.guideValue < 0 || $0.guideValue > 400_000_000 }.count)")
+        print("  주급 음수/거대 \(s.players.filter { $0.weeklyWage < 0 || $0.weeklyWage > 2_000_000 }.count)")
+        print("  이적가치가 0 아닌 선수 \(s.players.filter { $0.transferValue != 0 }.count)")
+    }
+
+    @Test("역할 점수와 백분위")
+    func scoring() throws {
+        guard let s = Self.snap else { return }
+        let sample = Array(s.players.prefix(20_000))
+        var bad = 0, noRole = 0
+        for p in sample {
+            guard let r = p.bestRole() else { noRole += 1; continue }
+            if !(r.score >= 0 && r.score <= 100) { bad += 1 }
+        }
+        print("  표본 \(sample.count) · 역할 못 고름 \(noRole) · 점수 범위 벗어남 \(bad)")
+
+        let league = s.me.league
+        let b = s.benchmark(.centreBack, in: .league(league))
+        print("  \(league) 센터백 기준 표본 \(b.sampleSize) · 중앙값 \(String(format: "%.1f", b.median))")
+        print("  중앙값의 백분위 \(String(format: "%.0f", b.percentile(of: b.median)))  (50 이어야 한다)")
+    }
+
+    @Test("1군 추리기")
+    func firstTeams() throws {
+        guard let s = Self.snap else { return }
+        let squads = Dictionary(grouping: Benchmark.firstTeams(s.players.filter { $0.squadNumber != nil }),
+                                by: \.teamID)
+        let sizes = squads.values.map(\.count)
+        let over = sizes.filter { $0 > 30 }, under = sizes.filter { $0 < 18 }
+        print("  스쿼드 \(sizes.count)개 · 30명 초과 \(over.count) · 18명 미만 \(under.count) · 최대 \(sizes.max() ?? 0)")
+    }
+
+    @Test("성장과 노화")
+    func curves() throws {
+        guard let s = Self.snap else { return }
+        let c = s.curves
+        var shrink = 0, huge = 0, checked = 0
+        for p in s.players.prefix(20_000) {
+            guard let age = s.age(of: p), age <= 23, let r = p.bestRole() else { continue }
+            checked += 1
+            let then = p.projectedRating(for: r.role, using: c.growth, age: age).score
+            if then < r.score - 0.001 { shrink += 1 }
+            if then > 100 || then < 0 { huge += 1 }
+        }
+        print("  23세 이하 \(checked)명 · 성장 투영이 현재보다 낮음 \(shrink) · 범위 벗어남 \(huge)")
+
+        let years = (16...40).map { c.careers.expectedRemainingYears(at: $0) }
+        let rising = zip(years, years.dropFirst()).filter { $0 < $1 }.count
+        print("  잔여 커리어 16→40세: \(years.map { String(format: "%.1f", $0) }.joined(separator: " "))")
+        print("  나이가 드는데 늘어나는 구간 \(rising)곳")
+    }
+
+    @Test("비슷한 선수")
+    func similarity() throws {
+        guard let s = Self.snap else { return }
+        guard let me = s.squad.first else { return }
+        let sims = s.similar(to: me, limit: 5)
+        print("  기준 \(me.displayName)")
+        for x in sims { print("   \(String(format: "%.0f%%", x.score * 100)) \(x.player.displayName)") }
+        print("  자기 자신이 목록에 있나: \(sims.contains { $0.player.id == me.id })")
+    }
+}
+
+/// 잔여 커리어. **나이가 들수록 줄어야 한다** — 이 당연한 성질이 깨지면 화면이
+/// 마흔 살에게 열두 해가 남았다고 말한다.
+@Suite("잔여 커리어")
+struct CareerCurveTests {
+
+    /// 서른일곱까지만 선수가 있고 그 위는 비어 있는 명단. 실제 세이브가 이 모양이다 —
+    /// 38·40·42세 이상은 한 명도 없다.
+    private static func curve() -> CareerCurve {
+        var players: [Player] = []
+        let counts = [28: 40, 29: 30, 30: 24, 31: 18, 32: 10, 33: 6, 34: 3, 35: 2, 36: 1, 37: 1]
+        var id: UInt32 = 1
+        let today = FMDate(packed: UInt32(2027 << 16 | 200))!
+        for (age, n) in counts {
+            for _ in 0..<n {
+                let born = UInt32((2027 - age) << 16 | 100)
+                players.append(makePlayer(id: id, birthDate: born))
+                id += 1
+            }
+        }
+        return CareerCurve(players: players, today: today)
+    }
+
+    @Test("나이가 들수록 잔여 커리어가 늘어나지 않는다")
+    func neverIncreasesWithAge() {
+        let c = Self.curve()
+        let years = (28...45).map { (age: $0, y: c.expectedRemainingYears(at: $0)) }
+        let rises = zip(years, years.dropFirst()).filter { $1.y > $0.y + 0.0001 }
+        for r in rises { print("  \(r.0.age)세 \(r.0.y) → \(r.1.age)세 \(r.1.y)") }
+        #expect(rises.isEmpty)
+    }
+
+    @Test("표본이 없는 나이에 최대치를 돌려주지 않는다")
+    func emptyAgesDoNotReturnTheCeiling() {
+        let c = Self.curve()
+        // 서른여덟 이상은 명단에 아무도 없다. 모른다고 "열두 해"라고 답하면
+        // 정확히 거꾸로 말하는 것이다.
+        for age in 38...45 {
+            #expect(c.expectedRemainingYears(at: age) < 3,
+                    "\(age)세가 \(c.expectedRemainingYears(at: age))년으로 나온다")
+        }
+    }
+}
+
+/// 사용자에게 직접 조언하는 계층. 여기서 틀리면 화면에 확신에 찬 오답이 뜬다.
+@Suite("조언 계층 감사")
+struct AdviceAuditTests {
+
+    @Test("이적 계획")
+    func transferPlan() throws {
+        guard let s = AuditTests.snap else { return }
+        let plan = TransferPlan(snapshot: s)
+        print("  범위 \(plan.scope.label) · 우리 선수 \(plan.entries.count) · 영입 후보 \(plan.incoming.count)")
+        print("  임대 영입 \(plan.borrowed.count) · 임대 방출 \(plan.awayOnLoan.count)")
+
+        let mine = Set(s.squad.map(\.id))
+        let ownSuggested = plan.incoming.filter { mine.contains($0.player.id) }
+        print("  ★ 우리 선수를 영입 후보로 올림: \(ownSuggested.count)"
+              + (ownSuggested.isEmpty ? "" : " \(ownSuggested.prefix(3).map(\.player.displayName))"))
+
+        let sameClub = plan.incoming.filter { $0.player.club == s.me.club }
+        print("  ★ 같은 구단 소속을 영입 후보로 올림: \(sameClub.count)"
+              + (sameClub.isEmpty ? "" : " \(sameClub.prefix(3).map(\.player.displayName))"))
+
+        var seen = Set<UInt32>(), dupes = 0
+        for t in plan.incoming where !seen.insert(t.player.id).inserted { dupes += 1 }
+        print("  ★ 후보 목록 안 중복: \(dupes)")
+
+        let entriesNotMine = plan.entries.filter { !mine.contains($0.player.id) }
+        print("  ★ 우리 선수가 아닌데 스쿼드 표에 있음: \(entriesNotMine.count)")
+
+        let odd = plan.incoming.filter { $0.percentile < 0 || $0.percentile > 100 }
+        print("  ★ 백분위가 범위 밖: \(odd.count)")
+
+        let noAge = plan.incoming.filter { $0.age == nil }
+        print("  나이를 모르는 후보: \(noAge.count)")
+    }
+
+    @Test("등록 규정")
+    func registration() throws {
+        guard let s = AuditTests.snap else { return }
+        let plan = TransferPlan(snapshot: s)
+        if let r = plan.registration {
+            print("  등록 \(r.slotsUsed) · 남은 자리 \(r.slotsFree.map(String.init) ?? "제한 없음")")
+            print("  비EU \(r.nonEUCount) · 골키퍼 \(r.goalkeeperCount) · 외국인 \(r.foreignCount)")
+            print("  ★ 남은 자리가 음수: \(r.slotsFree.map { $0 < 0 } ?? false)")
+            print("  ★ 등록 인원이 스쿼드보다 많음: \(r.slotsUsed > s.squad.count)")
+        } else { print("  등록 규정 없음") }
+    }
+}
+
+@Suite("리그·성장 감사")
+struct LeagueGrowthAuditTests {
+
+    @Test("리그 수준")
+    func leagues() throws {
+        guard let s = AuditTests.snap else { return }
+        let table = LeagueTable(players: s.players)
+        print("  리그 \(table.all.count)개 · 상위 8")
+        for l in table.top(8) { print("   \(l.name) 수준 \(String(format: "%.0f", l.standard)) · 클럽 \(l.clubCount)") }
+        let odd = table.all.filter { $0.standard <= 0 || $0.standard > 200 }
+        print("  ★ 수준이 범위 밖인 리그: \(odd.count) \(odd.prefix(3).map(\.name))")
+    }
+
+    @Test("성장 투영")
+    func growth() throws {
+        guard let s = AuditTests.snap else { return }
+        let c = s.curves
+        let young = s.players.filter { (s.age(of: $0) ?? 99) <= 23 }
+        print("  23세 이하 \(young.count)명 (전체 \(s.players.count))")
+        var shrink = 0, out = 0, flat = 0, checked = 0
+        for p in young.prefix(8_000) {
+            guard let age = s.age(of: p), let r = p.bestRole() else { continue }
+            checked += 1
+            let then = p.projectedRating(for: r.role, using: c.growth, age: age).score
+            if then < r.score - 0.001 { shrink += 1 }
+            if then > 100 || then < 0 { out += 1 }
+            if abs(then - r.score) < 0.001 { flat += 1 }
+        }
+        print("  검사 \(checked) · ★현재보다 낮음 \(shrink) · ★범위 밖 \(out) · 전혀 안 자람 \(flat)")
+    }
+
+    @Test("스무 살 미만이 얼마나 자라는가")
+    func teenagerGrowth() throws {
+        guard let s = AuditTests.snap else { return }
+        let c = s.curves
+        var byAge = [Int: [Double]]()
+        for p in s.players where (s.age(of: p) ?? 99) <= 30 {
+            guard let age = s.age(of: p), let r = p.bestRole() else { continue }
+            if byAge[age]?.count ?? 0 >= 300 { continue }
+            let then = p.projectedRating(for: r.role, using: c.growth, age: age).score
+            byAge[age, default: []].append(then - r.score)
+        }
+        for age in byAge.keys.sorted() where age >= 15 {
+            let v = byAge[age]!
+            print("   \(age)세 표본\(v.count) 평균 성장 \(String(format: "%+.2f", v.reduce(0,+)/Double(v.count)))")
+        }
+    }
+}

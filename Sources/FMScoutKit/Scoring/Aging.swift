@@ -147,6 +147,37 @@ public struct CareerCurve: Sendable {
         }
         count = all
         byGroup = groups
+        series = Self.series(all)
+        seriesByGroup = groups.mapValues(Self.series)
+    }
+
+    /// 나이별 기대 잔여 연수. **나이가 들수록 줄어들도록 눌러 둔 값**이다.
+    ///
+    /// 생짜로 계산하면 값이 오르내린다 — 서른둘의 분모(서른둘 인원)가 서른하나보다 훨씬
+    /// 작아서 비율이 되레 커지는 구간이 생긴다. 나이를 한 살 더 먹었는데 남은 커리어가
+    /// 늘어나는 것은 어떤 자료로도 참일 수 없으므로, 지나온 값 아래로만 내려가게 한다.
+    private let series: [Int: Double]
+    private let seriesByGroup: [PositionGroup: [Int: Double]]
+
+    private static func series(_ count: [Int: Int]) -> [Int: Double] {
+        var out = [Int: Double]()
+        var cap = Double.infinity
+        for age in 28...45 {
+            // **표본이 없는 나이를 "모른다"로 처리하면 안 된다.** 아무도 그 나이까지
+            // 남지 않았다는 뜻이므로, 자료가 있는 가장 가까운 아래 나이를 분모로 삼는다.
+            // 예전에는 여기서 최대치(열두 해)를 돌려줬고, 그래서 마흔 살에게 열두 해가
+            // 남았다고 말했다 — 바로 위 주석이 하지 말라고 적어 둔 그 일이다.
+            var base = age
+            while (count[base] ?? 0) == 0, base > 28 { base -= 1 }
+            let denom = Double(count[base] ?? 0)
+            var years = 0.0
+            if denom > 0, age < 45 {
+                for a in (age + 1)...45 { years += Double(count[a] ?? 0) / denom }
+            }
+            cap = Swift.min(cap, years)
+            out[age] = cap
+        }
+        return out
     }
 
     /// 이 나이에서 앞으로 몇 해나 더 뛸 것으로 보이는가.
@@ -162,23 +193,10 @@ public struct CareerCurve: Sendable {
     /// 표본이 얇은 군은 전체 곡선으로 물러난다.
     public func expectedRemainingYears(at age: Int, group: PositionGroup? = nil) -> Double {
         guard age >= 28 else { return 12 }
-        if let group, let table = byGroup[group], (table[age] ?? 0) >= 30 {
-            return remaining(at: age, in: table)
+        if let group, let table = byGroup[group], (table[age] ?? 0) >= 30,
+           let y = seriesByGroup[group]?[age] {
+            return y
         }
-        return remaining(at: age, in: count)
-    }
-
-    private func remaining(at age: Int, in count: [Int: Int]) -> Double {
-        // **표본이 적다고 "넉넉하다"로 되돌아가면 안 된다.** 표본이 얇아지는 나이가 바로
-        // 커리어가 끝나가는 나이라, 그 되돌림은 정확히 거꾸로 답한다 — 마흔에게 열두 해가
-        // 남았다고 말하게 된다. 자료가 아예 없을 때만 판단을 포기한다.
-        guard let here = count[age], here > 0 else { return 12 }
-        _ = ()
-        var years = 0.0
-        for a in (age + 1)...45 {
-            guard let n = count[a] else { continue }
-            years += Double(n) / Double(here)
-        }
-        return years
+        return series[min(age, 45)] ?? 0
     }
 }
