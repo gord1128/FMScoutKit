@@ -83,6 +83,21 @@ public struct Player: Identifiable, Sendable {
     /// Personality traits 1...20, indexed by ``Personality``.
     public let personalityValues: [Int]
 
+    /// 선호 플레이. 게임이 비트맵으로 들고 있는 버릇이다. FMProbe 1.32 이전 덤프면 비어 있다.
+    public let traits: [PlayerTrait]
+    /// A매치 출전과 골.
+    public let internationalCaps: Int
+    public let internationalGoals: Int
+    /// U21 대표 출전과 골.
+    public let under21Caps: Int
+    public let under21Goals: Int
+    /// 재계약할 때 한 번에 나가는 충성 보너스(파운드). 없으면 0.
+    public let loyaltyBonus: Int
+    /// 계약에 딸린 에이전트 수수료(파운드). 없으면 0.
+    public let agentFee: Int
+    /// 계약의 종류. 유스·아마추어는 이적료 없이 데려올 수 있는 자리가 많다.
+    public let contractKind: ContractKind?
+
     /// 이번 시즌 리그 기록. 한 경기도 안 뛰었거나 FMProbe 1.31 이전 덤프면 `nil`이다.
     ///
     /// 능력치는 선수가 무엇을 **할 수 있는지**를 말하고, 이쪽은 실제로 무엇을 **했는지**를

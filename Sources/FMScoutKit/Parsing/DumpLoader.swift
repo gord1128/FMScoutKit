@@ -17,11 +17,17 @@ public struct ManagedTeam: Sendable, Hashable {
     /// Per week, like every wage in the game.
     public let wageBudget: Int
 
+    /// 구단의 시설과 관중. FMProbe 1.32 이전 덤프에는 없다 — **`nil`을 0으로 바꾸지 말 것.**
+    /// 시설 0인 구단과 못 읽은 덤프가 같은 얼굴이 된다.
+    public let facilities: ClubFacilities?
+
     /// Whether the club's finances were read at all. Old dumps carry none.
     public var hasFinances: Bool { balance != 0 || transferBudget != 0 || wageBudget != 0 }
 
     public init(manager: String, club: String, league: String, teamID: UInt32,
-                balance: Int = 0, transferBudget: Int = 0, wageBudget: Int = 0) {
+                balance: Int = 0, transferBudget: Int = 0, wageBudget: Int = 0,
+                facilities: ClubFacilities? = nil) {
+        self.facilities = facilities
         self.manager = manager
         self.club = club
         self.league = league
@@ -256,7 +262,8 @@ public enum DumpLoader {
                             league: raw.my.league, teamID: raw.my.team,
                             balance: raw.my.balance ?? 0,
                             transferBudget: raw.my.transferBudget ?? 0,
-                            wageBudget: raw.my.wageBudget ?? 0),
+                            wageBudget: raw.my.wageBudget ?? 0,
+                            facilities: raw.my.facilities),
             date: raw.my.date.flatMap(FMDate.init(packed:)),
             players: raw.players.compactMap(Player.init(raw:))
         )
@@ -273,6 +280,23 @@ struct RawDump: Decodable {
         let date: UInt32?          // absent in dumps written before FMProbe 1.9
         // absent before FMProbe 1.28
         let balance: Int?, transferBudget: Int?, wageBudget: Int?
+        // absent before FMProbe 1.32
+        let training: Int?, youthFacilities: Int?, youthCoaching: Int?
+        let youthRecruitment: Int?, youthImportance: Int?, ownership: Int?
+        let attendanceAvg: Int?, attendanceMin: Int?, attendanceMax: Int?
+
+        var facilities: ClubFacilities? {
+            guard let training, let youthFacilities, let youthCoaching,
+                  let youthRecruitment, let youthImportance else { return nil }
+            return ClubFacilities(
+                training: training, youthFacilities: youthFacilities,
+                youthCoaching: youthCoaching, youthRecruitment: youthRecruitment,
+                youthImportance: youthImportance,
+                ownership: ownership.flatMap(ClubFacilities.Ownership.init(rawValue:)),
+                averageAttendance: attendanceAvg ?? 0,
+                minimumAttendance: attendanceMin ?? 0,
+                maximumAttendance: attendanceMax ?? 0)
+        }
     }
     let my: My
     let players: [RawPlayer]
@@ -292,6 +316,9 @@ struct RawPlayer: Decodable {
     let at: [Int], po: [Int], pers: [Int]
     let ss: [Int]?        // 시즌 요약 — 출전이 없으면 아예 없다 (FMProbe 1.31~)
     let sb: [Int]?        // 시즌 상세 60칸
+    let tr: [Int]?        // 선호 플레이 비트맵 8칸 — 하나도 없으면 아예 없다 (FMProbe 1.32~)
+    let ia: Int?, ig: Int?, u21a: Int?, u21g: Int?
+    let lb: Int?, af: Int?, ct: Int?
 }
 
 extension Player {
@@ -335,6 +362,14 @@ extension Player {
             rawAttributes: r.at,
             positionRatings: r.po,
             personalityValues: r.pers,
+            traits: r.tr.map(PlayerTrait.decode) ?? [],
+            internationalCaps: r.ia ?? 0,
+            internationalGoals: r.ig ?? 0,
+            under21Caps: r.u21a ?? 0,
+            under21Goals: r.u21g ?? 0,
+            loyaltyBonus: r.lb ?? 0,
+            agentFee: r.af ?? 0,
+            contractKind: r.ct.flatMap(ContractKind.init(rawValue:)),
             season: r.ss.flatMap { SeasonStats(summary: $0, detail: r.sb) }
         )
     }

@@ -151,7 +151,8 @@ func makePlayer(
     rawAttributeValue: Int = 50,
     attributeOverrides: [Attribute: Int] = [:],
     positionRatings: [Int] = [Int](repeating: 1, count: 15),
-    season: SeasonStats? = nil
+    season: SeasonStats? = nil,
+    traits: [PlayerTrait] = []
 ) -> Player {
     var attrs = [Int](repeating: rawAttributeValue, count: 55)
     for (a, v) in attributeOverrides { attrs[a.rawValue] = v }
@@ -169,7 +170,9 @@ func makePlayer(
         transferStatus: transferStatus,
         rawAttributes: attrs, positionRatings: positionRatings,
         personalityValues: [Int](repeating: 12, count: 8),
-        season: season
+        traits: traits, internationalCaps: 0, internationalGoals: 0,
+        under21Caps: 0, under21Goals: 0, loyaltyBonus: 0, agentFee: 0,
+        contractKind: nil, season: season
     )
 }
 
