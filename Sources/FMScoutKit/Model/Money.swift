@@ -24,8 +24,24 @@ public struct Currency: Sendable, Hashable, Codable {
 
     /// The game's own unit. Nothing is converted, so nothing can be wrong.
     public static let pound = Currency(code: "GBP", symbol: "£", perPound: 1)
-    /// The rate the game shows this save. It rounds its own figures to about four digits, so a
-    /// rate good to half a percent already reproduces every number on screen.
+    /// 원화 환산율. **세이브마다 다르다 — 이 상수는 어느 한 세이브에서 잰 값일 뿐이다.**
+    ///
+    /// 두 세이브에서 각각 게임 화면과 맞춰 재 봤더니 값이 달랐다:
+    ///
+    /// | 세이브 | 우리가 읽은 파운드 | 게임 화면 | 환율 |
+    /// | --- | --- | --- | --- |
+    /// | 유벤투스 | £23,333,582 | 443억원 | **1900** |
+    /// | 뉴캐슬 2027 | £21,822,771 | 409.37억원 | **1875.88** |
+    ///
+    /// 그래서 한 숫자로는 둘 다 맞출 수 없다. 게임은 금액을 전부 파운드로 저장하고
+    /// 표시할 때만 환산하며, 그 환율은 **편집 가능한 DB 값**이다.
+    ///
+    /// 지금은 1900 을 쓴다 — 유벤투스 세이브에서 화면과 맞춰 확인된 값이고, 뉴캐슬에서는
+    /// **1.3% 높게** 나온다(415억 vs 409.37억). 제대로 고치려면 둘 중 하나다:
+    /// 게임 메모리의 통화표에서 읽거나(macOS 전역 주소를 아직 못 찾았다),
+    /// 세이브마다 사용자가 한 번 보정하게 하거나.
+    ///
+    /// 다시 재는 법은 나눗셈 한 번이다 — **게임 화면의 원화 금액 ÷ 우리가 읽은 파운드 금액.**
     public static let won = Currency(code: "KRW", symbol: "₩", perPound: 1900, usesKoreanUnits: true)
     public static let euro = Currency(code: "EUR", symbol: "€", perPound: 1.1567)
 

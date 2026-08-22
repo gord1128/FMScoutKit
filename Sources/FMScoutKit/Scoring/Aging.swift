@@ -139,17 +139,29 @@ public struct CareerCurve: Sendable {
     public init(players: [Player], today: FMDate?) {
         var all = [Int: Int]()
         var groups = [PositionGroup: [Int: Int]]()
+        var abilities = [Int: [Int: Int]]()
         for p in players {
             guard p.squadNumber != nil, p.currentAbility >= 100,
                   let today, let age = p.age(on: today) else { continue }
             all[age, default: 0] += 1
             for g in p.positionGroups { groups[g, default: [:]][age, default: 0] += 1 }
+            abilities[Self.band(p.currentAbility), default: [:]][age, default: 0] += 1
         }
         count = all
         byGroup = groups
+        byAbility = abilities
         series = Self.series(all)
         seriesByGroup = groups.mapValues(Self.series)
+        seriesByAbility = abilities.mapValues(Self.series)
     }
+
+    /// 능력치 구간. 잘하는 선수는 훨씬 오래 남는다 — 스냅샷 두 벌(1.85년 간격)에서
+    /// 서른한 살의 생존율이 CA 100~120 은 8%, 120~140 은 20%, 140~160 은 58% 였다.
+    /// 일곱 배 차이라, 구간을 나누지 않으면 우리 스쿼드의 좋은 베테랑을 전부
+    /// 끝난 선수로 보게 된다.
+    static func band(_ ability: Int) -> Int { min(3, max(0, (ability - 100) / 20)) }
+    private let byAbility: [Int: [Int: Int]]
+    private let seriesByAbility: [Int: [Int: Double]]
 
     /// 나이별 기대 잔여 연수. **나이가 들수록 줄어들도록 눌러 둔 값**이다.
     ///
@@ -191,12 +203,23 @@ public struct CareerCurve: Sendable {
     /// 필드 플레이어 2.5년이고, 서른여덟에도 골키퍼는 35%가 남아 있는 데 반해 필드는
     /// 7.6%다. 섞어서 재면 서른둘 골키퍼가 3년 뒤 은퇴한 것으로 나온다.
     /// 표본이 얇은 군은 전체 곡선으로 물러난다.
-    public func expectedRemainingYears(at age: Int, group: PositionGroup? = nil) -> Double {
+    /// - Parameter ability: 이 선수의 현재 능력. **주면 훨씬 정확하다** —
+    ///   서른 넘어 남는 사람은 잘하는 선수뿐이라, 능력치를 무시한 값은 좋은 베테랑을
+    ///   실제보다 훨씬 짧게 잡는다. 이 값이 재계약·후계자 판단의 문턱으로 쓰이므로
+    ///   그 왜곡이 곧 조언의 왜곡이 된다.
+    public func expectedRemainingYears(at age: Int, group: PositionGroup? = nil,
+                                       ability: Int? = nil) -> Double {
         guard age >= 28 else { return 12 }
+        let capped = min(age, 45)
+        // 능력치 구간이 먼저다. 표본이 얇으면 포지션군, 그다음 전체로 물러난다.
+        if let ability {
+            let b = Self.band(ability)
+            if (byAbility[b]?[age] ?? 0) >= 30, let y = seriesByAbility[b]?[capped] { return y }
+        }
         if let group, let table = byGroup[group], (table[age] ?? 0) >= 30,
-           let y = seriesByGroup[group]?[age] {
+           let y = seriesByGroup[group]?[capped] {
             return y
         }
-        return series[min(age, 45)] ?? 0
+        return series[capped] ?? 0
     }
 }

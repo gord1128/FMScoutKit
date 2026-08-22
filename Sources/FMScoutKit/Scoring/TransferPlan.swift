@@ -335,7 +335,8 @@ public extension TransferPlan {
                 // 언제부터 기준선을 넘는가 — 다만 그때까지 뛰고 있어야 뜻이 있다.
                 // 3년으로 못 박으면 열여섯 살은 원천적으로 걸러진다(도달점이 스물넷 언저리다).
                 let careerYears = careers.expectedRemainingYears(
-                    at: age ?? 24, group: PositionGroup(report.position))
+                    at: age ?? 24, group: PositionGroup(report.position),
+                    ability: p.currentAbility)
                 var from: Int? = nowGood ? 0 : nil
                 if from == nil {
                     for y in 1...6 where from == nil {

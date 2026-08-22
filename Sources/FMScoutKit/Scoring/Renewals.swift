@@ -90,7 +90,8 @@ public struct Renewals: Sendable {
             for y in 0...6 {
                 let then = p.projectedRating(for: entry.role, in: y, age: age,
                                              growth: growth, aging: aging).score
-                let playing = careers.expectedRemainingYears(at: age ?? 24, group: group) >= Double(y)
+                let playing = careers.expectedRemainingYears(at: age ?? 24, group: group,
+                                                     ability: p.currentAbility) >= Double(y)
                 if then >= entry.score - 5, playing { useful = y }
             }
             if useful == 6 { useful = nil }
