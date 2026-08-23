@@ -15,6 +15,12 @@ while i < argv.count {
     if argv[i] == "--snapshots" || argv[i] == "--diff" || argv[i] == "--cohort" {
         i += 1; continue
     }
+    // `--seasons` 는 이름이 따라올 수도, 안 올 수도 있다. 따라온 이름을 덤프 경로로
+    // 읽으면 "덤프 파일이 없습니다"로 끝난다.
+    if argv[i] == "--seasons" {
+        if i + 1 < argv.count && !argv[i + 1].hasPrefix("-") { i += 2 } else { i += 1 }
+        continue
+    }
     if !argv[i].hasPrefix("-") { positional.append(argv[i]) }
     i += 1
 }
@@ -112,6 +118,36 @@ if CommandLine.arguments.contains("--snapshots") {
         print("  \(pad(String(describing: r.date), 14))"
               + "\(pad("\(r.byteCount / 1024 / 1024)MB", 8))"
               + "읽음 \(fmt.localizedString(for: r.capturedAt, relativeTo: Date()))")
+    }
+    exit(0)
+}
+
+// 시즌 아카이브. 보관된 스냅샷을 시즌으로 묶고, 한 선수의 시즌별 기록을 낸다.
+// `--seasons` 만 주면 무엇을 갖고 있는지, `--seasons <이름>` 이면 그 선수의 줄을 낸다.
+if let i = CommandLine.arguments.firstIndex(of: "--seasons") {
+    let archive = SeasonArchive(store: store)
+    do { try archive.rebuild() } catch { print("  아카이브 실패: \(error)") }
+
+    let who = i + 1 < CommandLine.arguments.count && !CommandLine.arguments[i + 1].hasPrefix("-")
+        ? CommandLine.arguments[i + 1] : nil
+    guard let who, let p = snapshot.find(name: who).first else {
+        let seasons = archive.seasons()
+        print("\n  보관된 시즌 \(seasons.count)개: "
+              + (seasons.isEmpty ? "없음" : seasons.map(\.label).joined(separator: " · ")))
+        exit(0)
+    }
+
+    let rows = archive.history(of: p.id)
+    print("\n  \(p.displayName) — 시즌 \(rows.count)개")
+    print("  " + String(repeating: "─", count: 82))
+    if rows.isEmpty { print("  아직 없습니다 — 시즌 기록을 실은 스냅샷이 보관되면 생깁니다") }
+    for r in rows {
+        let s = r.stats
+        let rating = s.averageRating.map { String(format: "%.2f", $0) } ?? "—"
+        print("  \(pad(r.season.label, 10))\(pad(r.club ?? "무소속", 22))"
+              + "\(pad("\(s.appearances)경기", 9))\(pad("\(s.minutes)분", 8))"
+              + "\(pad("\(s.goals)골 \(s.assists)도움", 12))\(pad(rating, 7))"
+              + "xG \(String(format: "%.1f", s.expectedGoals))  (\(r.readOn) 기준)")
     }
     exit(0)
 }

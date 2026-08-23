@@ -160,6 +160,14 @@ public struct SeasonStats: Sendable, Equatable {
     /// 골키퍼가 막아낸 기대 실점. 양수면 예상보다 더 막아냈다는 뜻이다.
     public var expectedGoalsPrevented: Double { Double(d(47)) / 100.0 }
 
+    /// 덤프의 `ss` 열네 칸으로 되돌린다. 아카이브가 이 순서 그대로 적어 두므로,
+    /// ``init(summary:detail:)`` 과 **한 자리라도 어긋나면 안 된다.**
+    var summaryValues: [Int] {
+        [minutes, ratedAppearances, starts, substituteAppearances, goals, assists,
+         goalsConceded, penaltiesTaken, penaltiesScored, playerOfTheMatch,
+         redCards, yellowCards, cleanSheets, ratingTotalX10]
+    }
+
     // ── 덤프에서 옮기기 ──────────────────────────────────────────────────────
 
     /// `ss` 열네 칸을 순서대로 옮긴다. 칸 수가 다르면 `nil` — 프로브와 여기가 어긋난
