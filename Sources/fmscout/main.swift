@@ -17,6 +17,10 @@ while i < argv.count {
     }
     // `--seasons` 는 이름이 따라올 수도, 안 올 수도 있다. 따라온 이름을 덤프 경로로
     // 읽으면 "덤프 파일이 없습니다"로 끝난다.
+    if argv[i] == "--stat" {
+        if i + 1 < argv.count && !argv[i + 1].hasPrefix("-") { i += 2 } else { i += 1 }
+        continue
+    }
     if argv[i] == "--seasons" {
         if i + 1 < argv.count && !argv[i + 1].hasPrefix("-") { i += 2 } else { i += 1 }
         continue
@@ -118,6 +122,38 @@ if CommandLine.arguments.contains("--snapshots") {
         print("  \(pad(String(describing: r.date), 14))"
               + "\(pad("\(r.byteCount / 1024 / 1024)MB", 8))"
               + "읽음 \(fmt.localizedString(for: r.capturedAt, relativeTo: Date()))")
+    }
+    exit(0)
+}
+
+// 스탯 테이블을 실제 자료로 훑는다. 합성 테스트는 규칙이 도는지만 보여 주고,
+// 진짜 리그에서 무엇이 걸러지는지는 여기서만 보인다.
+if let i = CommandLine.arguments.firstIndex(of: "--stat") {
+    let want = i + 1 < CommandLine.arguments.count
+        && !CommandLine.arguments[i + 1].hasPrefix("-") ? CommandLine.arguments[i + 1] : "rating"
+    guard let column = StatColumn.all.first(where: { $0.id == want }) else {
+        print("  모르는 열: \(want)")
+        print("  고를 수 있는 것: " + StatColumn.all.map(\.id).joined(separator: " "))
+        exit(1)
+    }
+    var q = PlayerQuery()
+    q.minMinutes = 450
+    q.excludeOwnClub = false
+
+    let started = Date()
+    let rows = snapshot.statRows(q, column: column, basis: .per90)
+    let took = Date().timeIntervalSince(started)
+
+    var leagues = Set<String>()
+    for r in rows { if let lg = r.player.league { leagues.insert(lg) } }
+    print("\n  \(column.koreanName) — \(rows.count)명 · 리그 \(leagues.count)개 · \(String(format: "%.2f", took))초")
+    print("  " + String(repeating: "─", count: 88))
+    for (n, r) in rows.prefix(12).enumerated() {
+        let pct = r.percentile.map { String(format: "%.0f%%", $0) } ?? "—"
+        print("  \(pad("\(n + 1)", 4))\(pad(r.player.displayName, 20))"
+              + "\(pad(r.player.club ?? "무소속", 22))"
+              + "\(pad(column.text(r.value, basis: .per90), 9))\(pad(pct, 6))"
+              + (r.player.league ?? ""))
     }
     exit(0)
 }

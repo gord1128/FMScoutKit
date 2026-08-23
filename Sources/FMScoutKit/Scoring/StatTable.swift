@@ -43,8 +43,12 @@ public enum StatTable {
 
     /// - Parameters:
     ///   - minMinutes: 이만큼 못 뛴 선수는 아예 빠진다. 화면 기본값은 450분(다섯 경기)이다.
+    ///   - leagueStrength: 리그 이름 → 세기. **백분위가 같을 때 가르는 데 쓴다.**
+    ///     리그가 393개면 백분위 100%도 393명이라, 이것이 없으면 스웨덴 5부 1등과
+    ///     프리미어 1등이 같은 줄에 섞여 발굴이 아니라 목록 나열이 된다.
     public static func rows(players: [Player], column: StatColumn,
-                            basis: StatBasis, minMinutes: Int) -> [Row]
+                            basis: StatBasis, minMinutes: Int,
+                            leagueStrength: [String: Double] = [:]) -> [Row]
     {
         // 1. 자격을 갖춘 선수만 남긴다. 시즌 기록이 없거나 이 지표에 값이 없으면 줄이 없다.
         var qualified: [(player: Player, value: Double)] = []
@@ -79,19 +83,27 @@ public enum StatTable {
             }
         }
 
-        // 백분위가 있으면 그것으로, 없으면 원값으로 줄을 세운다. 백분위가 먼저인 것은
-        // 그것이 리그 보정을 거친 값이기 때문이다.
+        // 백분위가 먼저인 것은 그것이 리그 보정을 거친 값이기 때문이다. 같으면 강한
+        // 리그를 위로 올리고, 리그 세기를 모르면 원값으로 가른다.
+        func strength(_ r: Row) -> Double { leagueStrength[r.player.league ?? ""] ?? 0 }
         return out.sorted {
-            ($0.percentile ?? -1, $0.value) > ($1.percentile ?? -1, $1.value)
+            ($0.percentile ?? -1, strength($0), $0.value)
+                > ($1.percentile ?? -1, strength($1), $1.value)
         }
     }
 
-    /// 오름차순 표본에서의 백분위. 같은 값이 여럿이면 그 무리의 가운데를 준다 —
-    /// 0%와 100%가 같은 값에 동시에 붙는 것을 막는다.
+    /// 오름차순 표본에서의 백분위 — **나보다 낮은 선수의 비율**.
+    ///
+    /// 처음에는 `(아래 + 동점/2) / n` 으로 셌는데, 그러면 **최댓값이 리그 크기에 따라
+    /// 달라진다.** 실제 자료에서 MLS(528명) 1등은 99.9%, 프리미어(206명) 1등은 99.76%가
+    /// 나와서, 리그가 크다는 이유만으로 위에 앉았다. 리그를 보정하려고 넣은 값이
+    /// 리그 크기 편향을 만들고 있었다.
+    ///
+    /// `아래 / (n − 1)` 은 어느 리그에서나 꼴찌 0%, 1등 100%다. 동점자는 같은 값을 받는다.
+    /// 표본이 ``minimumPool`` 미만이면 애초에 매기지 않으므로 0으로 나눌 일은 없다.
     static func percentile(of v: Double, in sorted: [Double]) -> Double {
-        let below = sorted.count { $0 < v }
-        let equal = sorted.count { $0 == v }
-        return (Double(below) + Double(equal) / 2) / Double(sorted.count) * 100
+        guard sorted.count > 1 else { return 100 }
+        return Double(sorted.count { $0 < v }) / Double(sorted.count - 1) * 100
     }
 }
 
@@ -108,7 +120,9 @@ extension Snapshot {
         for p in players where query.admits(p, age: age(of: p), myClub: me.club) {
             pool.append(p)
         }
+        var strength = [String: Double]()
+        for p in leagues.all { strength[p.name] = p.standard }
         return StatTable.rows(players: pool, column: column, basis: basis,
-                              minMinutes: query.minMinutes ?? 0)
+                              minMinutes: query.minMinutes ?? 0, leagueStrength: strength)
     }
 }

@@ -20,8 +20,14 @@ public struct StatColumn: Sendable, Identifiable, Hashable {
     public enum Kind: Sendable, Hashable {
         /// 셀 수 있는 것. 기준(총량/90분당)을 탄다.
         case count
-        /// 이미 나눗셈인 것(성공률·평점). **기준을 안 탄다** — 90분당 성공률이라는 것은 없다.
-        case rate
+        /// 백분율(패스 성공률). 기준을 안 탄다 — 90분당 성공률이라는 것은 없다.
+        case percent
+        /// 백분율이 **아닌** 비율(평균 평점). 기준을 안 탄다.
+        ///
+        /// ``percent``와 갈라 둔 이유는 실제 자료를 훑다가 평점 7.19가 화면에 **"7%"**로
+        /// 찍혔기 때문이다. 둘 다 "이미 나눗셈"이라 한 종류로 묶었는데, 나눗셈이라는 것과
+        /// 백분율이라는 것은 다르다.
+        case ratio(digits: Int)
         /// 소수로 오는 총량(xG · 이동거리). 기준을 탄다.
         case decimal(digits: Int)
     }
@@ -47,11 +53,20 @@ public struct StatColumn: Sendable, Identifiable, Hashable {
     public static func == (a: StatColumn, b: StatColumn) -> Bool { a.id == b.id }
     public func hash(into h: inout Hasher) { h.combine(id) }
 
+    /// 총량/90분당 전환이 뜻이 있는 열인가. 비율은 이미 나눗셈이라 안 탄다 —
+    /// 고르개를 그려 놓으면 눌러도 아무 일이 없어서 고장으로 읽힌다.
+    public var takesBasis: Bool {
+        switch kind {
+        case .percent, .ratio: false
+        case .count, .decimal: true
+        }
+    }
+
     /// 이 기준에서의 값. 없으면 `nil` — **0으로 바꾸지 않는다.**
     public func value(_ s: SeasonStats, basis: StatBasis) -> Double? {
         guard let raw = read(s) else { return nil }
         switch kind {
-        case .rate: return raw
+        case .percent, .ratio: return raw
         case .count, .decimal: return basis == .per90 ? s.per90(raw) : raw
         }
     }
@@ -59,8 +74,8 @@ public struct StatColumn: Sendable, Identifiable, Hashable {
     /// 화면에 적을 글자.
     public func text(_ v: Double, basis: StatBasis) -> String {
         switch kind {
-        case .rate: return String(format: "%.0f%%", v)
-        case .decimal(let digits): return String(format: "%.\(digits)f", v)
+        case .percent: return String(format: "%.0f%%", v)
+        case .ratio(let digits), .decimal(let digits): return String(format: "%.\(digits)f", v)
         case .count: return basis == .per90 ? String(format: "%.2f", v) : String(Int(v.rounded()))
         }
     }
@@ -88,7 +103,7 @@ public struct StatColumn: Sendable, Identifiable, Hashable {
     public static let minutes = StatColumn("min", "출전 분", .general, .count, universal: false) {
         Double($0.minutes)
     }
-    public static let averageRating = StatColumn("rating", "평균 평점", .general, .rate) {
+    public static let averageRating = StatColumn("rating", "평균 평점", .general, .ratio(digits: 2)) {
         $0.averageRating
     }
 
@@ -107,14 +122,14 @@ public struct StatColumn: Sendable, Identifiable, Hashable {
         $0.hasDetail ? $0.expectedAssists : nil
     }
     public static let shots = count("shots", "슈팅", .attack) { $0.shots }
-    public static let shotAccuracy = StatColumn("shotacc", "유효 슈팅률", .attack, .rate) {
+    public static let shotAccuracy = StatColumn("shotacc", "유효 슈팅률", .attack, .percent) {
         $0.shotAccuracy
     }
 
     // ── 패스 ────────────────────────────────────────────────────────────────
 
     public static let passesAttempted = count("pass", "패스 시도", .pass) { $0.passesAttempted }
-    public static let passAccuracy = StatColumn("passacc", "패스 성공률", .pass, .rate) {
+    public static let passAccuracy = StatColumn("passacc", "패스 성공률", .pass, .percent) {
         $0.passAccuracy
     }
     public static let keyPasses = count("keypass", "키 패스", .pass) { $0.keyPasses }
@@ -124,7 +139,7 @@ public struct StatColumn: Sendable, Identifiable, Hashable {
     // ── 수비 ────────────────────────────────────────────────────────────────
 
     public static let tacklesAttempted = count("tackle", "태클 시도", .defend) { $0.tacklesAttempted }
-    public static let tackleSuccess = StatColumn("tackleacc", "태클 성공률", .defend, .rate) {
+    public static let tackleSuccess = StatColumn("tackleacc", "태클 성공률", .defend, .percent) {
         $0.tackleSuccess
     }
     public static let interceptions = count("int", "인터셉트", .defend) { $0.interceptions }

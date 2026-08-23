@@ -182,3 +182,71 @@ struct StatTableQueryTests {
         #expect(q.isEmpty == false)
     }
 }
+
+/// 실제 자료를 훑다가 드러난 것들. 합성 표본으로는 안 보였다.
+@Suite("스탯 테이블 — 실제 자료가 잡은 것")
+struct StatTableRealDataTests {
+
+    @Test("평점은 백분율이 아니다")
+    func ratingIsNotAPercent() {
+        // 평점 7.19를 "7%"라고 적어 놨었다. 성공률과 평점을 한 종류로 묶은 탓이다.
+        #expect(StatColumn.averageRating.text(7.19, basis: .per90) == "7.19")
+        #expect(StatColumn.passAccuracy.text(90, basis: .per90) == "90%")
+    }
+
+    @Test("백분위가 같으면 강한 리그가 위로 온다")
+    func strongerLeagueBreaksTheTie() throws {
+        // 리그가 393개면 백분위 100%도 393명이다. 스웨덴 5부 1등과 프리미어 1등이
+        // 같은 줄에 섞이면 "발굴"이 아니라 목록 나열이 된다.
+        func pool(_ league: String, base: UInt32) -> [Player] {
+            (0..<5).map { i in
+                makePlayer(id: base + UInt32(i), league: league, club: "C\(league)",
+                           season: SeasonStats(
+                            summary: [900, 10, 10, 0, i, 0, 0, 0, 0, 0, 0, 0, 0, 700],
+                            detail: nil))
+            }
+        }
+        let rows = StatTable.rows(players: pool("EPL", base: 100) + pool("SWE", base: 200),
+                                  column: .goals, basis: .total, minMinutes: 450,
+                                  leagueStrength: ["EPL": 157, "SWE": 40])
+        // 두 리그의 1등은 둘 다 100%다. 강한 쪽이 먼저 온다.
+        #expect(rows[0].player.league == "EPL")
+        #expect(rows[1].player.league == "SWE")
+        #expect(rows[0].percentile == rows[1].percentile)
+    }
+
+    @Test("리그 세기를 모르면 원값으로 가른다")
+    func withoutStrengthFallBackToValue() {
+        let a = makePlayer(id: 1, league: "A", season: SeasonStats(
+            summary: [900, 10, 10, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 700], detail: nil))
+        let b = makePlayer(id: 2, league: "B", season: SeasonStats(
+            summary: [900, 10, 10, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 700], detail: nil))
+        let rows = StatTable.rows(players: [a, b], column: .goals,
+                                  basis: .total, minMinutes: 450)
+        #expect(rows.first?.player.id == 1)
+    }
+}
+
+/// 백분위가 리그 크기에 흔들리면 리그 보정이 아니라 리그 크기 순위가 된다.
+@Suite("스탯 테이블 — 백분위")
+struct StatPercentileTests {
+
+    @Test("리그가 커도 1등은 100%다")
+    func topIsAlwaysHundred() {
+        // 예전에는 (아래 + 동점/2)/n 이라 528명 리그 1등이 99.9%, 206명 리그 1등이
+        // 99.76%였다. 큰 리그가 그 이유만으로 위에 앉았다.
+        for n in [5, 20, 206, 528] {
+            let sample = (0..<n).map(Double.init)
+            #expect(StatTable.percentile(of: Double(n - 1), in: sample) == 100)
+            #expect(StatTable.percentile(of: 0, in: sample) == 0)
+        }
+    }
+
+    @Test("동점자는 같은 백분위를 받는다")
+    func tiesShare() {
+        let sample: [Double] = [1, 5, 5, 5, 9]
+        let a = StatTable.percentile(of: 5, in: sample)
+        #expect(a == StatTable.percentile(of: 5, in: sample))
+        #expect(a == 25)   // 아래가 하나 / (5 − 1)
+    }
+}

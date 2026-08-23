@@ -63,6 +63,9 @@ public struct Snapshot: Sendable {
     /// 여는 데 이 곡선이 여덟 벌 만들어졌다. 스냅샷이 그대로면 곡선도 그대로다.
     public var curves: Curves { derived.curves(players: players, today: date) }
 
+    /// 리그마다의 수준. 만드는 데 선수 전원을 훑으므로 스냅샷당 한 벌만 만든다.
+    public var leagues: LeagueTable { derived.leagues(players: players) }
+
     public struct Curves: Sendable {
         public let growth: DevelopmentCurve
         public let aging: AgeCurve
@@ -104,6 +107,7 @@ public struct Snapshot: Sendable {
         private var _curves: Curves?
         private var _index: [UInt32: Int]?
         private var _squad: [Player]?
+        private var _leagues: LeagueTable?
         private var _pools = [String: BenchmarkPool]()
         private var _benchmarks = [String: Benchmark]()
 
@@ -125,6 +129,10 @@ public struct Snapshot: Sendable {
                        aging: AgeCurve(players: players, today: today),
                        careers: CareerCurve(players: players, today: today))
             }
+        }
+
+        func leagues(players: [Player]) -> LeagueTable {
+            read({ _leagues }, { _leagues = $0 }) { LeagueTable(players: players) }
         }
 
         func index(_ players: [Player]) -> [UInt32: Int] {
