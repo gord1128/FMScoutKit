@@ -42,12 +42,48 @@ public struct PlayerQuery: Sendable, Equatable {
     /// (우리 33명 중 28명) 등록 조건도 이 선수들에게는 적용하지 않는다.
     public var includeYouth = false
 
+    /// 이번 시즌 이만큼 못 뛴 선수는 뺀다.
+    ///
+    /// **성적으로 줄을 세울 때는 선택이 아니라 필수다.** 12분 뛰고 패스 서른 번 한 선수의
+    /// 90분당은 225회이고, 이 조건이 없으면 그 선수가 모든 열에서 1등을 한다.
+    /// 능력치로 찾을 때는 뜻이 없으므로 기본은 `nil`이고, 스탯 테이블이 450분(다섯 경기)을
+    /// 걸고 연다.
+    public var minMinutes: Int?
+
     public init() {}
 
     public var isEmpty: Bool {
         text.isEmpty && positions.isEmpty && maxAge == nil && minAge == nil
             && maxValue == nil && leagues.isEmpty && !onlyWithGrowth && !onlyRegistrable
             && !onlyLesserKnown && maxContractMonths == nil && !includeYouth
+            && minMinutes == nil
+    }
+
+    /// 점수를 매기기 **전에** 거르는 조건.
+    ///
+    /// 검색과 스탯 테이블이 같은 것을 쓴다 — 두 화면이 조건을 따로 들고 있으면 같은
+    /// 필터를 걸어 놓고 다른 사람이 나오게 된다. 점수를 봐야 아는 조건
+    /// (``onlyWithGrowth`` · ``onlyRegistrable`` · ``onlyLesserKnown``)은 여기 없다.
+    ///
+    /// 배열을 만들지 않고 한 명씩 묻는 형태인 것은 일부러다. 4만 명을 걸러 중간 배열로
+    /// 쌓으면 검색 한 번마다 그 값을 치른다.
+    public func admits(_ p: Player, age: Int?, myClub: String?) -> Bool {
+        if excludeOwnClub, let myClub, p.club == myClub { return false }
+        // 1군 등록이 기본 경계다. 유스를 켰을 때만 아래 팀이 들어오고, 그 선수들에게는
+        // 등번호를 묻지 않는다 — 유스가 등번호를 가진 경우가 오히려 드물다.
+        if !(p.isSeniorRegistered || (includeYouth && p.isAcademy)) { return false }
+        if !text.isEmpty && !p.matchesName(text) { return false }
+        if !positions.isEmpty
+            && !positions.contains(where: { p.familiarity($0).isPlayable }) { return false }
+        if !leagues.isEmpty && !(p.league.map(leagues.contains) ?? false) { return false }
+        // 이적 가치를 **모르는** 선수는 값싼 선수가 아니다. "이 값 이하"는 값을 아는
+        // 선수에게만 할 수 있는 말이다.
+        if let v = maxValue, !(p.guideValue > 0 && p.guideValue <= v) { return false }
+        if let lo = minAge, (age ?? 0) < lo { return false }
+        if let hi = maxAge, (age ?? 99) > hi { return false }
+        // 성적으로 줄을 세울 때 이것이 없으면 12분 뛴 선수가 모든 열에서 1등을 한다.
+        if let m = minMinutes, (p.season?.minutes ?? 0) < m { return false }
+        return true
     }
 
     /// 사용자에게 보여 줄 조건 토큰. 디자인의 "해석된 조건" 행에 그대로 쓴다.
@@ -66,6 +102,7 @@ public struct PlayerQuery: Sendable, Equatable {
         if onlyLesserKnown { out.append("덜 알려진") }
         if includeYouth { out.append("유스 포함") }
         if let m = maxContractMonths { out.append("계약 \(m)개월 이하") }
+        if let m = minMinutes { out.append("\(m)분 이상 출전") }
         return out
     }
 }
@@ -110,22 +147,8 @@ public extension Snapshot {
 
         var out = [PlayerHit]()
         for p in players {
-            if query.excludeOwnClub && p.club == me.club { continue }
-            // 1군 등록이 기본 경계다. 유스를 켰을 때만 아래 팀이 들어오고, 그 선수들에게는
-            // 등번호를 묻지 않는다 — 유스가 등번호를 가진 경우가 오히려 드물다.
-            if !(p.isSeniorRegistered || (query.includeYouth && p.isAcademy)) { continue }
-            if !query.text.isEmpty && !p.matchesName(query.text) { continue }
-            if !query.positions.isEmpty
-                && !query.positions.contains(where: { p.familiarity($0).isPlayable }) { continue }
-            if !query.leagues.isEmpty && !(p.league.map(query.leagues.contains) ?? false) { continue }
-            // 이적 가치를 **모르는** 선수는 값싼 선수가 아니다. 예전에는 `guideValue > v`로만 걸러서
-            // 값이 0인 선수가 전부 통과했다 — 1군의 4분의 1이 그렇다(가치가 비어 있거나
-            // 센티널이라 파싱에서 0으로 눕힌 선수들). "이 값 이하"는 값을 아는 선수에게만 할 수
-            // 있는 말이다.
-            if let v = query.maxValue, !(p.guideValue > 0 && p.guideValue <= v) { continue }
             let age = self.age(of: p)
-            if let lo = query.minAge, (age ?? 0) < lo { continue }
-            if let hi = query.maxAge, (age ?? 99) > hi { continue }
+            guard query.admits(p, age: age, myClub: me.club) else { continue }
 
             let r: Role
             let score: Double

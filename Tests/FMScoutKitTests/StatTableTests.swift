@@ -1,0 +1,184 @@
+import Testing
+import Foundation
+@testable import FMScoutKit
+
+/// 선수 간 성적 비교 표.
+///
+/// 이 표가 답하는 질문은 **발굴**이다 — "이 지표를 잘하는 선수가 누구인가".
+/// 그래서 함정도 발굴 쪽에 있다: 12분 뛴 선수가 90분당 모든 칸에서 1등을 하고,
+/// 불러오지 않은 리그의 선수는 압박이 0으로 찍혀 "압박을 안 한다"로 읽힌다.
+@Suite("스탯 테이블")
+struct StatTableTests {
+
+    /// 원하는 값만 채운 시즌 기록. 상세 60칸 중 필요한 자리만 세운다.
+    private static func season(minutes: Int, goals: Int = 0, detail: [Int: Int] = [:]) -> SeasonStats {
+        var d = [Int](repeating: 0, count: 60)
+        for (i, v) in detail { d[i] = v }
+        // ss: [분, 평점경기, 선발, 교체, 골, 도움, …, 평점합]
+        var s = [Int](repeating: 0, count: 14)
+        s[0] = minutes
+        s[1] = max(1, minutes / 90)
+        s[2] = max(1, minutes / 90)
+        s[4] = goals
+        s[13] = 70 * max(1, minutes / 90)
+        return SeasonStats(summary: s, detail: d)!
+    }
+
+    private static func player(_ id: UInt32, league: String, minutes: Int,
+                               passes: Int = 0, pressures: Int = 0, goals: Int = 0) -> Player {
+        makePlayer(id: id, league: league, club: "C\(league)",
+                   season: season(minutes: minutes, goals: goals,
+                                  detail: [4: passes, 51: pressures]))
+    }
+
+    // ── 최소 출전 시간 ───────────────────────────────────────────────────────
+
+    @Test("표본이 얇은 선수는 빠진다")
+    func minimumMinutes() {
+        // **이 필터가 없으면 표가 통째로 쓸모없다.** 12분 뛰고 패스 30번 한 선수의
+        // 90분당은 225회이고, 그 선수가 모든 열에서 1등을 한다.
+        let thin = Self.player(1, league: "EPL", minutes: 12, passes: 30)
+        let real = Self.player(2, league: "EPL", minutes: 900, passes: 600)
+        let rows = StatTable.rows(players: [thin, real], column: .passesAttempted,
+                                  basis: .per90, minMinutes: 450)
+        #expect(rows.map(\.player.id) == [2])
+    }
+
+    @Test("기준을 낮추면 다시 들어온다")
+    func minimumMinutesOff() {
+        let thin = Self.player(1, league: "EPL", minutes: 12, passes: 30)
+        let real = Self.player(2, league: "EPL", minutes: 900, passes: 600)
+        let rows = StatTable.rows(players: [thin, real], column: .passesAttempted,
+                                  basis: .per90, minMinutes: 0)
+        // 그리고 얇은 선수가 실제로 1등을 한다 — 필터가 왜 필요한지 그대로 보여 준다.
+        #expect(rows.first?.player.id == 1)
+    }
+
+    // ── 백분위 ──────────────────────────────────────────────────────────────
+
+    @Test("백분위는 자기 리그 안에서 매긴다")
+    func percentileWithinOwnLeague() throws {
+        // 챔피언십에서 90분당 60회는 상위권이지만 프리미어에서는 하위권이다.
+        // 두 리그를 한 줄에 세우면 그 차이가 사라진다.
+        var players = (0..<10).map {
+            Self.player(UInt32(100 + $0), league: "EPL", minutes: 900, passes: 400 + $0 * 100)
+        }
+        players += (0..<10).map {
+            Self.player(UInt32(200 + $0), league: "CHA", minutes: 900, passes: 100 + $0 * 20)
+        }
+        let rows = StatTable.rows(players: players, column: .passesAttempted,
+                                  basis: .per90, minMinutes: 450)
+
+        let weakestEPL = try #require(rows.first { $0.player.id == 100 })
+        let bestCHA = try #require(rows.first { $0.player.id == 209 })
+        // 원값은 EPL 최하위(400)가 챔피언십 1위(280)보다 높지만,
+        #expect(weakestEPL.value > bestCHA.value)
+        // 백분위는 뒤집힌다 — 그게 리그 보정이다.
+        #expect(try #require(weakestEPL.percentile) < #require(bestCHA.percentile))
+    }
+
+    @Test("리그에 표본이 하나뿐이면 백분위를 매기지 않는다")
+    func percentileNeedsAPool() throws {
+        // 혼자뿐인데 100%라고 적으면 "리그 최고"라는 없는 사실이 생긴다.
+        let only = Self.player(1, league: "EPL", minutes: 900, passes: 600)
+        let rows = StatTable.rows(players: [only], column: .passesAttempted,
+                                  basis: .per90, minMinutes: 450)
+        #expect(rows.count == 1)
+        #expect(rows.first?.percentile == nil)
+    }
+
+    // ── 기록하지 않는 리그 ────────────────────────────────────────────────────
+
+    @Test("불러오지 않은 리그는 그 열에서 통째로 빠진다")
+    func leagueThatDoesNotRecord() {
+        // 스웨덴 5부에서 압박이 0인 것은 "압박을 안 한다"가 아니라 **칸이 비어 있다**는 뜻이다.
+        // 0으로 줄을 세우면 그 리그 전원이 최하위로 앉는데, 그건 사실이 아니다.
+        let epl = (0..<5).map {
+            Self.player(UInt32(100 + $0), league: "EPL", minutes: 900, pressures: 100 + $0 * 10)
+        }
+        let swe = (0..<5).map {
+            Self.player(UInt32(200 + $0), league: "SWE5", minutes: 900, pressures: 0)
+        }
+        let rows = StatTable.rows(players: epl + swe, column: .pressuresAttempted,
+                                  basis: .per90, minMinutes: 450)
+        #expect(rows.allSatisfy { $0.player.league == "EPL" })
+    }
+
+    @Test("0이 사실인 지표는 안 뺀다")
+    func zeroIsRealForGoals() {
+        // 대부분의 선수는 골이 0이다. 압박과 같은 규칙을 걸면 리그가 통째로 사라진다.
+        let scorers = (0..<2).map {
+            Self.player(UInt32(100 + $0), league: "EPL", minutes: 900, goals: 5)
+        }
+        let rest = (0..<8).map {
+            Self.player(UInt32(200 + $0), league: "EPL", minutes: 900, goals: 0)
+        }
+        let rows = StatTable.rows(players: scorers + rest, column: .goals,
+                                  basis: .total, minMinutes: 450)
+        #expect(rows.count == 10)
+    }
+
+    // ── 정렬과 표시 ─────────────────────────────────────────────────────────
+
+    @Test("총량과 90분당은 순서가 다르다")
+    func basisChangesOrder() {
+        // 많이 뛴 선수는 총량에서 이기고, 효율이 좋은 선수는 90분당에서 이긴다.
+        let workhorse = Self.player(1, league: "EPL", minutes: 1800, passes: 1200)  // 60/90
+        let efficient = Self.player(2, league: "EPL", minutes: 900, passes: 800)    // 80/90
+        let total = StatTable.rows(players: [workhorse, efficient], column: .passesAttempted,
+                                   basis: .total, minMinutes: 450)
+        let per90 = StatTable.rows(players: [workhorse, efficient], column: .passesAttempted,
+                                   basis: .per90, minMinutes: 450)
+        #expect(total.first?.player.id == 1)
+        #expect(per90.first?.player.id == 2)
+    }
+
+    @Test("비율 지표는 기준을 안 탄다")
+    func rateIgnoresBasis() throws {
+        let p = makePlayer(id: 1, league: "EPL",
+                           season: Self.season(minutes: 900, detail: [4: 600, 5: 540]))
+        let q = makePlayer(id: 2, league: "EPL",
+                           season: Self.season(minutes: 900, detail: [4: 400, 5: 320]))
+        for basis in [StatBasis.total, .per90] {
+            let rows = StatTable.rows(players: [p, q], column: .passAccuracy,
+                                      basis: basis, minMinutes: 450)
+            #expect(try #require(rows.first?.value) == 90)   // 540/600
+        }
+    }
+
+    @Test("시즌 기록이 없는 선수는 줄을 만들지 않는다")
+    func noSeasonNoRow() {
+        let none = makePlayer(id: 1, league: "EPL", season: nil)
+        let some = Self.player(2, league: "EPL", minutes: 900, passes: 600)
+        let rows = StatTable.rows(players: [none, some], column: .passesAttempted,
+                                  basis: .per90, minMinutes: 450)
+        #expect(rows.map(\.player.id) == [2])
+    }
+}
+
+/// 스탯 테이블이 검색과 같은 조건을 쓰는지.
+@Suite("스탯 테이블 — 조건")
+struct StatTableQueryTests {
+
+    @Test("최소 출전 시간이 검색 조건에도 걸린다")
+    func admitsMinMinutes() {
+        var q = PlayerQuery()
+        q.minMinutes = 450
+        let thin = makePlayer(id: 1, season: SeasonStats(
+            summary: [12, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 70], detail: nil))
+        let real = makePlayer(id: 2, season: SeasonStats(
+            summary: [900, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 700], detail: nil))
+        #expect(q.admits(thin, age: 25, myClub: nil) == false)
+        #expect(q.admits(real, age: 25, myClub: nil) == true)
+        // 시즌 기록이 아예 없는 선수도 못 넘는다 — 0분이지 "모름"이 아니다.
+        #expect(q.admits(makePlayer(id: 3, season: nil), age: 25, myClub: nil) == false)
+    }
+
+    @Test("조건에 들어간다")
+    func inTokens() {
+        var q = PlayerQuery()
+        q.minMinutes = 450
+        #expect(q.tokens.contains("450분 이상 출전"))
+        #expect(q.isEmpty == false)
+    }
+}
