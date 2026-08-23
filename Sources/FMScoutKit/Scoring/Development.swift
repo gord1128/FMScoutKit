@@ -316,7 +316,8 @@ public extension Player {
             traits: traits, internationalCaps: internationalCaps,
             internationalGoals: internationalGoals, under21Caps: under21Caps,
             under21Goals: under21Goals, loyaltyBonus: loyaltyBonus, agentFee: agentFee,
-            contractKind: contractKind, season: season)
+            contractKind: contractKind, season: season,
+            seasonByCompetition: seasonByCompetition, career: career)
     }
 }
 

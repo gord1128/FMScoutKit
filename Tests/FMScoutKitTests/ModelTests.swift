@@ -172,7 +172,8 @@ func makePlayer(
         personalityValues: [Int](repeating: 12, count: 8),
         traits: traits, internationalCaps: 0, internationalGoals: 0,
         under21Caps: 0, under21Goals: 0, loyaltyBonus: 0, agentFee: 0,
-        contractKind: nil, season: season
+        contractKind: nil, season: season,
+        seasonByCompetition: [:], career: nil
     )
 }
 

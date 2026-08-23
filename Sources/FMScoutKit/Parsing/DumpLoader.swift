@@ -314,11 +314,32 @@ struct RawPlayer: Decodable {
     let tt: Int?          // 팀 유형 — FMProbe 1.17 이전 덤프엔 없음
     let sw: Int?          // 구단 스쿼드 명단으로 확인된 소속 — FMProbe 1.23 이전 덤프엔 없음
     let at: [Int], po: [Int], pers: [Int]
-    let ss: [Int]?        // 시즌 요약 — 출전이 없으면 아예 없다 (FMProbe 1.31~)
-    let sb: [Int]?        // 시즌 상세 60칸
+    let ss: [Int]?        // 전체(구단) 요약 — 출전이 없으면 아예 없다 (FMProbe 1.31~)
+    let sb: [Int]?        // 전체(구단) 상세 60칸
+    let sv: [[Int]]?      // 나머지 대회 칸 — [칸 번호, 요약 14칸] (FMProbe 1.36~)
+    let car: [Int]?       // 통산 성적 다섯 칸 (FMProbe 1.36~)
     let tr: [Int]?        // 선호 플레이 비트맵 8칸 — 하나도 없으면 아예 없다 (FMProbe 1.32~)
     let ia: Int?, ig: Int?, u21a: Int?, u21g: Int?
     let lb: Int?, af: Int?, ct: Int?
+}
+
+extension RawPlayer {
+    /// 대회 종류별 기록을 모은다. `ss`(전체 구단)와 `sv`(나머지 칸)가 같은 표에 들어간다 —
+    /// 부르는 쪽에서 "이건 어느 칸이더라"를 다시 따지지 않게 하려는 것이다.
+    ///
+    /// **칸 번호를 모르면 버린다.** 프로브가 우리보다 앞서 나가 새 칸을 실어 보내면,
+    /// 뜻을 모르는 값을 아는 척 그리느니 없는 편이 낫다.
+    static func competitions(_ r: RawPlayer) -> [CompetitionKind: SeasonStats] {
+        var out: [CompetitionKind: SeasonStats] = [:]
+        if let ss = r.ss, let s = SeasonStats(summary: ss, detail: r.sb) { out[.club] = s }
+        for row in r.sv ?? [] {
+            guard let first = row.first, let kind = CompetitionKind(rawValue: first),
+                  let s = SeasonStats(summary: Array(row.dropFirst()), detail: nil)
+            else { continue }
+            out[kind] = s
+        }
+        return out
+    }
 }
 
 extension Player {
@@ -370,7 +391,9 @@ extension Player {
             loyaltyBonus: r.lb ?? 0,
             agentFee: r.af ?? 0,
             contractKind: r.ct.flatMap(ContractKind.init(rawValue:)),
-            season: r.ss.flatMap { SeasonStats(summary: $0, detail: r.sb) }
+            season: r.ss.flatMap { SeasonStats(summary: $0, detail: r.sb) },
+            seasonByCompetition: RawPlayer.competitions(r),
+            career: r.car.flatMap(CareerTotals.init)
         )
     }
 }

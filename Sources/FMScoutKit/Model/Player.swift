@@ -98,11 +98,33 @@ public struct Player: Identifiable, Sendable {
     /// 계약의 종류. 유스·아마추어는 이적료 없이 데려올 수 있는 자리가 많다.
     public let contractKind: ContractKind?
 
-    /// 이번 시즌 리그 기록. 한 경기도 안 뛰었거나 FMProbe 1.31 이전 덤프면 `nil`이다.
+    /// 이번 시즌 **구단 기록**(리그 + 컵 + 대륙, 친선과 국가대표는 빠진다).
+    /// 한 경기도 안 뛰었거나 FMProbe 1.31 이전 덤프면 `nil`이다.
     ///
     /// 능력치는 선수가 무엇을 **할 수 있는지**를 말하고, 이쪽은 실제로 무엇을 **했는지**를
     /// 말한다. 둘이 갈리는 선수가 판단이 필요한 선수다.
+    ///
+    /// ``season(in:)`` 으로 대회별로 갈라 볼 수 있다. 이 값은 ``CompetitionKind/club`` 과 같다.
     public let season: SeasonStats?
+
+    /// 대회 종류별 기록. 뛴 적 없는 대회는 아예 들어 있지 않다 —
+    /// 0으로 채우면 "안 뛰었다"가 "못했다"로 읽힌다.
+    public let seasonByCompetition: [CompetitionKind: SeasonStats]
+
+    /// 통산 성적. FMProbe 1.36 이전 덤프이거나 기록이 없으면 `nil`.
+    public let career: CareerTotals?
+
+    /// 이 대회의 기록. 없으면 `nil`.
+    public func season(in kind: CompetitionKind) -> SeasonStats? {
+        kind == .club ? (season ?? seasonByCompetition[.club]) : seasonByCompetition[kind]
+    }
+
+    /// 화면에 놓을 대회별 줄 — 구단 대회를 리그·컵·대륙 순으로, 뛴 것만.
+    public var clubCompetitionLines: [(CompetitionKind, SeasonStats)] {
+        CompetitionKind.clubCompetitions.compactMap { k in
+            season(in: k).map { (k, $0) }
+        }
+    }
 
     // ── attribute access ────────────────────────────────────────────────────
 
