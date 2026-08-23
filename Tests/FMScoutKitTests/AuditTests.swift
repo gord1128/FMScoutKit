@@ -244,3 +244,36 @@ struct ExchangeRateTests {
         #expect(abs(Currency.won.perPound - 40_937_000_000.0 / 21_822_771.0) < 0.01)
     }
 }
+
+/// 날짜만 보고 다시 읽을지 정하는 자리. **모를 때 다시 읽으면 안 된다** —
+/// 켤 때마다 5초를 쓰게 된다.
+@Suite("자동 새로고침")
+struct ProbeStateTests {
+
+    private static func bridge(_ json: String?) -> ProbeBridge {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("fmscout-state-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let b = ProbeBridge(directory: dir)
+        if let json { try? json.write(to: b.stateURL, atomically: true, encoding: .utf8) }
+        return b
+    }
+
+    @Test("프로브가 적어 둔 날짜를 읽는다")
+    func readsTheDate() {
+        let packed = UInt32(2027 << 16 | 261)
+        let b = Self.bridge("{\"date\":\(packed),\"probe\":\"1.35.0\"}")
+        #expect(b.gameDate() == FMDate(packed: packed))
+    }
+
+    @Test("파일이 없으면 모른다고 답한다")
+    func absentFileMeansUnknown() {
+        #expect(Self.bridge(nil).gameDate() == nil)
+    }
+
+    @Test("깨진 파일도 모른다고 답한다")
+    func brokenFileMeansUnknown() {
+        #expect(Self.bridge("{\"date\":").gameDate() == nil)
+        #expect(Self.bridge("{}").gameDate() == nil)
+    }
+}

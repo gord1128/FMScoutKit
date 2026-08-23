@@ -12,6 +12,8 @@ public struct ProbeBridge: Sendable {
     public let commandURL: URL
     public let logURL: URL
     public let dumpURL: URL
+    /// 프로브가 인게임 날짜만 적어 두는 자리. FMProbe 1.35 이전에는 없다.
+    public let stateURL: URL
 
     /// player_list 의 RVA. **원래 프로브가 가져야 할 지식**이라 여기 두는 것은 차선이다 —
     /// FM이 패치되면 프로브와 이 상수가 따로 놀게 된다. 지금 이 게임은 더 패치되지 않으므로
@@ -23,6 +25,7 @@ public struct ProbeBridge: Sendable {
         commandURL = directory.appendingPathComponent("fmprobe.cmd")
         logURL = directory.appendingPathComponent("fmprobe.log")
         dumpURL = directory.appendingPathComponent("fmdump.json")
+        stateURL = directory.appendingPathComponent("state.json")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
@@ -77,6 +80,20 @@ public struct ProbeBridge: Sendable {
 
     /// 명령 파일은 **원자적으로** 놓아야 한다. 플러그인이 0.7초마다 읽으므로, 직접 쓰면
     /// 반쯤 쓰인 내용을 집어갈 수 있다. 옆에 쓰고 옮긴다.
+    /// 게임이 지금 며칠인가. **덤프를 뜨지 않고 알 수 있는 유일한 값이다.**
+    ///
+    /// 전체 덤프는 96MB에 5초가 걸리므로 주기적으로 뜰 수 없다. 대신 프로브가 날짜만
+    /// 계속 적어 두고, 이 값이 우리가 들고 있는 스냅샷과 달라졌을 때만 다시 뜬다.
+    ///
+    /// 파일이 없으면 `nil` — 옛 프로브이거나 게임이 아직 안 붙은 것이다. 그 경우
+    /// **아무 일도 하지 않는다.** 모른다고 해서 다시 뜨면 켤 때마다 5초를 쓰게 된다.
+    public func gameDate() -> FMDate? {
+        guard let data = try? Data(contentsOf: stateURL),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let packed = obj["date"] as? UInt32 else { return nil }
+        return FMDate(packed: packed)
+    }
+
     private func write(_ script: String) throws {
         let temp = commandURL.deletingLastPathComponent()
             .appendingPathComponent(".fmprobe.cmd.partial")
