@@ -53,7 +53,16 @@ public struct PortraitPacks: Sendable {
             }
         }
         walk(graphicsFolder, depth: 0)
-        packs = found
+
+        // **FM 은 폴더 이름 순에서 뒤에 오는 팩을 먼저 쓴다.** 사람들이 팩 앞에 숫자를
+        // 붙이는 이유가 이것이다 — `02need` 가 `00aces` 를 덮어쓴다.
+        //
+        // 순서를 안 맞추면 그림이 나오긴 해도 게임과 다른 그림이 나온다. 실제로
+        // 벨링엄은 세 팩에 다 있는데 `00iconfaces` 것은 **25×18** 짜리 목록용 아이콘이라,
+        // 먼저 걸리면 76pt 로 늘어나 뭉개진다. 게임이 쓰는 `01GUNZO` 것은 350×350 이다.
+        packs = found.sorted {
+            $0.dir.path.localizedStandardCompare($1.dir.path) == .orderedDescending
+        }
     }
 
     /// 이 선수의 사진 파일. 없으면 `nil`.

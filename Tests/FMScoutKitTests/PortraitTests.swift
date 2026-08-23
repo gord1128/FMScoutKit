@@ -123,3 +123,30 @@ struct PortraitLiveTests {
         #expect(learn < 20)
     }
 }
+
+/// FM 은 폴더 이름 순에서 **뒤에 오는** 팩을 먼저 쓴다. 팩 앞에 숫자를 붙이는 관습이
+/// 그래서 있다. 순서를 안 맞추면 게임과 다른 그림이 나온다 — 실제로 목록용 아이콘
+/// 팩(25×18)이 먼저 걸려 76pt 로 늘어나 뭉개진 적이 있다.
+@Suite("선수 사진 — 팩 우선순위")
+struct PortraitPrecedenceTests {
+
+    @Test("이름이 뒤인 팩이 이긴다")
+    func laterFolderWins() {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("prec-\(UUID().uuidString)")
+        let fm = FileManager.default
+        for (folder, prefix) in [("00aces", "face_"), ("01GUNZO", "")] {
+            let d = root.appendingPathComponent(folder)
+            try? fm.createDirectory(at: d, withIntermediateDirectories: true)
+            try? """
+            <record><list id="maps">
+            <record from="\(prefix)29232937" to="graphics/pictures/person/29232937/portrait"/>
+            </list></record>
+            """.write(to: d.appendingPathComponent("config.xml"), atomically: true, encoding: .utf8)
+            fm.createFile(atPath: d.appendingPathComponent("\(prefix)29232937.png").path,
+                          contents: Data([0x89, 0x50]))
+        }
+        let url = PortraitPacks(graphicsFolder: root).url(for: 29232937)
+        #expect(url?.deletingLastPathComponent().lastPathComponent == "01GUNZO")
+    }
+}
