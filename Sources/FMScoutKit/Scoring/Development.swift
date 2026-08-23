@@ -302,7 +302,8 @@ public extension Player {
         Player(
             id: id, firstName: firstName, lastName: lastName, commonName: commonName,
             nationality: nationality, currentAbility: currentAbility,
-            potentialAbility: potentialAbility, heightCM: heightCM, condition: condition,
+            potentialAbility: potentialAbility, heightCM: heightCM,
+            matchSharpness: matchSharpness, fatigue: fatigue, condition: condition,
             currentReputation: currentReputation, worldReputation: worldReputation,
             homeReputation: homeReputation, guideValue: guideValue, transferValue: transferValue,
             birthDate: birthDate, isFemale: isFemale, club: club, clubCode: clubCode,

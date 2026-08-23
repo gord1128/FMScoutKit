@@ -123,3 +123,50 @@ struct DumpLoaderTests {
         #expect(throws: DumpError.self) { try DumpLoader.load(data: data) }
     }
 }
+
+/// 컨디션 세 칸.
+///
+/// **`0x250`을 컨디션이라 부르던 시절이 있었다.** 실은 경기 감각이었고, 1.40에서
+/// `sharp`·`fat`·`fit` 세 이름으로 갈랐다. 옛 스냅샷은 `cond` 하나만 갖고 있는데
+/// 그 값은 컨디션이 아니라 경기 감각이므로 그쪽으로 들어가야 한다 —
+/// 컨디션 자리에 넣으면 지나간 스냅샷이 통째로 틀린 뜻을 갖게 된다.
+@Suite("컨디션 · 경기 감각 · 피로도")
+struct ConditionTests {
+
+    private static func dump(_ fields: String) -> Data {
+        """
+        {"my":{"manager":"보스","club":"NEW","league":"EPL","team":514,\
+        "date":\(2027 << 16 | 262),"balance":0,"transferBudget":0,"wageBudget":0},
+        "players":[{"uid":1,"first":"티노","last":"리브라멘토","common":"","nat":"잉글랜드",\
+        "ca":161,"pa":170,"h":178,\(fields),"rep":3000,"wrep":2000,"hrep":4000,\
+        "gv":1,"xv":1,"dob":\(2002 << 16 | 300),"fem":0,\
+        "club":"NEW","code":"NEW","lg":"EPL","clubrep":8000,\
+        "wage":1,"exp":\(2030 << 16 | 181),"sq":2,"cflag":0,"team":514,"tt":0,"sw":1,\
+        "at":[\(Array(repeating: "50", count: 55).joined(separator: ","))],\
+        "po":[\(Array(repeating: "20", count: 15).joined(separator: ","))],\
+        "pers":[\(Array(repeating: "10", count: 8).joined(separator: ","))]}]}
+        """.data(using: .utf8)!
+    }
+
+    private static func one(_ fields: String) throws -> Player {
+        try #require(try DumpLoader.load(data: dump(fields)).players.first)
+    }
+
+    @Test("세 칸을 따로 읽는다")
+    func three() throws {
+        // 리브라멘투에게서 잰 값: 경기 감각 100% · 피로도 0.53% · 컨디션 77%.
+        let p = try Self.one("\"sharp\":10000,\"fat\":53,\"fit\":7737")
+        #expect(p.matchSharpness == 10000)
+        #expect(p.fatigue == 53)
+        #expect(p.condition == 7737)
+    }
+
+    @Test("옛 덤프의 cond 는 경기 감각으로 들어간다")
+    func legacy() throws {
+        let p = try Self.one("\"cond\":9550")
+        #expect(p.matchSharpness == 9550)
+        // 컨디션은 그 덤프에 아예 없었다. 0 은 "몰랐다"는 뜻이지 "0%"가 아니다.
+        #expect(p.condition == 0)
+        #expect(p.fatigue == 0)
+    }
+}

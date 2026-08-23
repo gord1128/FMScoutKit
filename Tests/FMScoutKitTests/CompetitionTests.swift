@@ -90,19 +90,21 @@ struct CompetitionTests {
 
     @Test("통산 성적을 읽는다")
     func career() throws {
-        // 자카의 화면: 통산 556경기 · 43득점 · 13도움.
-        let p = try Self.load(",\"car\":[559,556,43,43,13]")
+        // 자카의 화면: 통산 556경기 · 43득점. 벨링엄으로도 확인했다(255경기 · 65골).
+        let p = try Self.load(",\"car\":[559,556,43,43]")
         let c = try #require(p.career)
         #expect(c.leagueAppearances == 556)
         #expect(c.goals == 43)
-        #expect(c.assists == 13)
         #expect(c.appearances == 559)
     }
 
     @Test("칸 수가 어긋난 통산은 버린다")
     func careerLengthGuard() throws {
         // 프로브와 여기가 어긋난 채로 가면 한 칸씩 밀린 값을 조용히 쓰게 된다.
+        // 도움을 읽는 줄 알고 다섯 칸을 받던 때가 있었다. 다섯 칸이 오면 거절한다 —
+        // 뜻을 모르는 칸을 아는 척 쓰느니 통산을 안 보여 주는 편이 낫다.
         #expect(CareerTotals([559, 556, 43]) == nil)
+        #expect(CareerTotals([559, 556, 43, 43, 13]) == nil)
     }
 
     @Test("옛 덤프에도 안 깨진다")

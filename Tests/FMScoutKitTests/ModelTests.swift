@@ -160,7 +160,7 @@ func makePlayer(
         id: id, firstName: firstName, lastName: lastName, commonName: commonName,
         nationality: nationality,
         currentAbility: currentAbility, potentialAbility: potentialAbility,
-        heightCM: 185, condition: 9000,
+        heightCM: 185, matchSharpness: 9000, fatigue: 0, condition: 9500,
         currentReputation: 5000, worldReputation: 3000, homeReputation: 6000,
         guideValue: guideValue, transferValue: 2_000_000, birthDate: FMDate(packed: birthDate),
         isFemale: false, club: club, clubCode: "JUV", league: league,

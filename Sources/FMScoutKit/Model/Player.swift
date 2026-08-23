@@ -42,7 +42,20 @@ public struct Player: Identifiable, Sendable {
     let potentialAbility: Int             // internal by design — never render this
 
     public let heightCM: Int
-    public let condition: Int             // 0...10000
+
+    /// 경기 감각. 0...10000.
+    ///
+    /// **예전에 이 값을 `condition`이라 불렀는데 틀렸다.** 갈라 준 것은 실측이다 —
+    /// 108,668명 전체에서 최솟값이 2550이고 0 근처가 0.00%다. 한 경기도 안 뛴 선수도
+    /// 전원 2550 이상이라 피로도일 수 없고, 다섯 경기 이상 뛴 선수의 81%가 9000 이상,
+    /// 17.7%가 정확히 10000으로 상한에 붙는다. 훈련으로 밴드를 유지하고 주전이 100%에
+    /// 붙는 경기 감각의 모양이다.
+    public let matchSharpness: Int
+    /// 피로도. 0...10000. FMProbe 1.40 이전 덤프에는 없어서 0이다.
+    public let fatigue: Int
+    /// 컨디션. 0...10000. FMProbe 1.40 이전 덤프에는 없어서 0이다 —
+    /// **그 시절 `cond`는 이것이 아니라 ``matchSharpness``였다.**
+    public let condition: Int
     public let currentReputation: Int
     public let worldReputation: Int
     public let homeReputation: Int

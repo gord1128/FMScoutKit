@@ -305,7 +305,11 @@ struct RawDump: Decodable {
 struct RawPlayer: Decodable {
     let uid: UInt32
     let first: String, last: String, common: String, nat: String
-    let ca: Int, pa: Int, h: Int, cond: Int
+    let ca: Int, pa: Int, h: Int
+    /// FMProbe 1.39 이전의 이름. **컨디션이 아니라 경기 감각이었다** — 1.40부터
+    /// `sharp`로 이름을 바로잡고 `fat`·`fit`이 함께 온다. 옛 스냅샷을 읽을 때만 쓴다.
+    let cond: Int?
+    let sharp: Int?, fat: Int?, fit: Int?
     let rep: Int, wrep: Int, hrep: Int
     let gv: UInt32, xv: UInt32, dob: UInt32, fem: Int
     let club: String, code: String, lg: String, clubrep: Int
@@ -354,7 +358,9 @@ extension Player {
             currentAbility: r.ca,
             potentialAbility: r.pa,
             heightCM: r.h,
-            condition: r.cond,
+            matchSharpness: r.sharp ?? r.cond ?? 0,
+            fatigue: r.fat ?? 0,
+            condition: r.fit ?? 0,
             currentReputation: r.rep,
             worldReputation: r.wrep,
             homeReputation: r.hrep,

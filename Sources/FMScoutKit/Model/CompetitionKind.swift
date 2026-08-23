@@ -22,11 +22,16 @@ public enum CompetitionKind: Int, Sendable, Hashable, CaseIterable {
     /// 구단은 리베르타도레스에 나가는 남미 팀들과 뉴캐슬·레알·바이에른이고,
     /// 유럽에 못 나간 구단(선덜랜드·레스터)은 한 명도 없다.
     case continental = 3
-    /// 국가대표 **대회**. 예선·본선처럼 대회로 잡히는 경기이고, ``international`` 안에 든다.
-    case internationalCup = 4
     /// 전체(구단) = ``league`` + ``cup`` + ``continental``.
     case club = 5
-    /// 국가대표 전체(친선 포함).
+    /// 국가대표.
+    ///
+    /// 국가대표 칸은 **둘(`4`·`7`)이고 우리는 이쪽만 쓴다.** 둘 다 국가대표인 것은
+    /// 확실하다 — 보유자의 **100%가 A매치 기록을 갖고**, 리그만 뛴 대조군은 8%다.
+    /// 하지만 어느 쪽이 상위 집합인지 모른다: 53%가 정확히 같고 9%는 `7`이 더 작다.
+    /// 게임 화면에는 국가대표 행이 하나뿐이라 대 볼 데도 없다. 그래서 **더 흔한 쪽
+    /// 하나만** 보여 준다(3,152명 대 1,156명). 둘을 더하면 겹치는 만큼 부풀고,
+    /// 포함 관계라고 적으면 9%에게 거짓말이 된다.
     case international = 7
 
     // `6`번 칸은 일부러 빠져 있다. 한 시즌 모양(프리미어 437명 중앙값 25경기)이라
@@ -45,7 +50,6 @@ public enum CompetitionKind: Int, Sendable, Hashable, CaseIterable {
         case .league: "리그"
         case .cup: "컵"
         case .continental: "대륙 대회"
-        case .internationalCup: "국가대표 대회"
         case .club: "전체(구단)"
         case .international: "국가대표"
         }
@@ -57,24 +61,24 @@ public enum CompetitionKind: Int, Sendable, Hashable, CaseIterable {
 
 /// 통산 성적. 선수 기록의 `+0x108`에 달린 u16 배열에서 온다.
 ///
-/// 자카에서 게임 화면의 「통산 556경기 · 43득점 · 13도움」이 그대로 나온다. 남의 표는
-/// 네 칸까지만 이름이 있었고 ``assists``는 화면과 맞춰 우리가 찾았다. 나머지 칸은 뜻을
-/// 모르기 때문에 싣지 않는다.
+/// **두 선수의 게임 화면과 맞춰 확인했다** — 자카 556경기·43골, 벨링엄 255경기·65골.
+///
+/// 한때 도움도 읽는다고 적었는데 **틀렸다.** 자카에게서 13이 화면의 도움 13과 맞아
+/// 그런 줄 알았는데, 벨링엄은 같은 자리가 3이고 화면은 13이다.
+/// **한 명이 맞았다고 뜻을 아는 것이 아니다.**
 public struct CareerTotals: Sendable, Hashable {
     public let appearances: Int
     public let leagueAppearances: Int
     public let goals: Int
     public let leagueGoals: Int
-    public let assists: Int
 
-    /// 덤프의 `car` 다섯 칸. 칸 수가 다르면 `nil` — 프로브와 여기가 어긋난 채로 가면
+    /// 덤프의 `car` 네 칸. 칸 수가 다르면 `nil` — 프로브와 여기가 어긋난 채로 가면
     /// 뜻이 한 칸씩 밀린 값을 조용히 쓰게 된다.
     public init?(_ v: [Int]) {
-        guard v.count == 5 else { return nil }
+        guard v.count == 4 else { return nil }
         appearances = v[0]
         leagueAppearances = v[1]
         goals = v[2]
         leagueGoals = v[3]
-        assists = v[4]
     }
 }
