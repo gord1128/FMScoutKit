@@ -161,6 +161,16 @@ struct ConditionTests {
         #expect(p.condition == 7737)
     }
 
+    @Test("피로도는 부호를 푼다")
+    func signedFatigue() throws {
+        // 켈러허의 실제 값. 부호를 안 풀면 65482 로 읽혀 선수의 25%가 65,000대가 된다.
+        let p = try Self.one("\"sharp\":9275,\"fat\":65482,\"fit\":7868")
+        #expect(p.fatigue == -54)
+        // 양수 쪽은 그대로다.
+        let q = try Self.one("\"sharp\":10000,\"fat\":139,\"fit\":8124")
+        #expect(q.fatigue == 139)
+    }
+
     @Test("옛 덤프의 cond 는 경기 감각으로 들어간다")
     func legacy() throws {
         let p = try Self.one("\"cond\":9550")

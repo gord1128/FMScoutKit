@@ -359,7 +359,7 @@ extension Player {
             potentialAbility: r.pa,
             heightCM: r.h,
             matchSharpness: r.sharp ?? r.cond ?? 0,
-            fatigue: r.fat ?? 0,
+            fatigue: r.fat.map { Int(Int16(bitPattern: UInt16(truncatingIfNeeded: $0))) } ?? 0,
             condition: r.fit ?? 0,
             currentReputation: r.rep,
             worldReputation: r.wrep,
