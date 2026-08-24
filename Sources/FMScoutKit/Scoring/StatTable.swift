@@ -147,6 +147,65 @@ public enum StatTable {
         return out.sorted { key($0) > key($1) }
     }
 
+    // ── 산점도 ──────────────────────────────────────────────────────────────
+
+    public struct Point: Sendable, Identifiable {
+        public var id: Player.ID { player.id }
+        public let player: Player
+        public let x: Double
+        public let y: Double
+    }
+
+    /// 이 판을 **백분위로 그려야 하는가.**
+    ///
+    /// 리그가 하나면 원값이 그대로 읽히고 크기까지 보인다(xG 6.9 대 7골). 그런데 리그가
+    /// 여럿이면 원값으로 한 판에 찍는 순간 점이 리그별로 덩이져 보이고, **그건 선수의
+    /// 차이가 아니라 리그의 차이다** — 90분당 패스 시도가 약한 리그 20회, 강한 리그 45회다.
+    ///
+    /// 그래서 고르개를 하나 더 두는 대신 **표본이 스스로 정하게** 한다. 축 이름에
+    /// "(백분위)"가 붙으므로 어느 쪽인지는 화면이 말한다.
+    public static func scatterUsesPercentile(players: [Player], minMinutes: Int) -> Bool {
+        var seen = Set<String>()
+        for p in players where (p.season?.minutes ?? 0) >= minMinutes {
+            seen.insert(p.league ?? "")
+            if seen.count > 1 { return true }
+        }
+        return false
+    }
+
+    /// 두 지표를 한 판에 찍는다.
+    ///
+    /// 표는 한 지표로 줄을 세우고, 이쪽은 **두 지표가 어긋나는 선수**를 찾는다 —
+    /// xG 는 높은데 골이 없는 선수, 압박은 많은데 태클이 없는 선수.
+    ///
+    /// **두 축 다 값이 있어야 점을 찍는다.** 한쪽이 없다고 0에 찍으면 "한 번도 안 했다"가
+    /// 되고, 기록하지 않는 리그의 선수가 전부 축에 달라붙는다.
+    public static func scatter(players: [Player], x: StatColumn, y: StatColumn,
+                               basis: StatBasis, minMinutes: Int,
+                               leagueStrength: [String: Double] = [:]) -> [Point]
+    {
+        let usePercentile = scatterUsesPercentile(players: players, minMinutes: minMinutes)
+        func axis(_ c: StatColumn) -> [Player.ID: Double] {
+            var out = [Player.ID: Double]()
+            for r in rows(players: players, column: c, basis: basis,
+                          minMinutes: minMinutes, leagueStrength: leagueStrength) {
+                // 백분위로 그리기로 했는데 그 선수에게 백분위가 없으면(표본이 얇은 리그)
+                // 찍을 자리가 없다. 원값으로 대신 찍으면 축이 두 뜻을 갖게 된다.
+                if usePercentile {
+                    if let p = r.percentile { out[r.player.id] = p }
+                } else {
+                    out[r.player.id] = r.value
+                }
+            }
+            return out
+        }
+        let xs = axis(x), ys = axis(y)
+        return players.compactMap { p in
+            guard let a = xs[p.id], let b = ys[p.id] else { return nil }
+            return Point(player: p, x: a, y: b)
+        }
+    }
+
     /// 오름차순 표본에서의 백분위 — **나보다 낮은 선수의 비율**.
     ///
     /// 처음에는 `(아래 + 동점/2) / n` 으로 셌는데, 그러면 **최댓값이 리그 크기에 따라
@@ -196,5 +255,24 @@ extension Snapshot {
         for l in leagues.all { strength[l.name] = l.standard }
         return StatTable.grid(players: pool, columns: columns, sortBy: sortBy, basis: basis,
                               minMinutes: query.minMinutes ?? 0, leagueStrength: strength)
+    }
+}
+
+extension Snapshot {
+    /// 조건에 맞는 선수를 두 지표로 찍는다. 검색과 **같은 술어**를 쓴다.
+    public func statScatter(_ query: PlayerQuery, x: StatColumn, y: StatColumn,
+                            basis: StatBasis) -> (points: [StatTable.Point], percentile: Bool)
+    {
+        var pool: [Player] = []
+        pool.reserveCapacity(2048)
+        for p in players where query.admits(p, age: age(of: p), myClub: me.club) {
+            pool.append(p)
+        }
+        var strength = [String: Double]()
+        for l in leagues.all { strength[l.name] = l.standard }
+        let floor = query.minMinutes ?? 0
+        return (StatTable.scatter(players: pool, x: x, y: y, basis: basis,
+                                  minMinutes: floor, leagueStrength: strength),
+                StatTable.scatterUsesPercentile(players: pool, minMinutes: floor))
     }
 }

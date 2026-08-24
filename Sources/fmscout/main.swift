@@ -17,6 +17,12 @@ while i < argv.count {
     }
     // `--seasons` 는 이름이 따라올 수도, 안 올 수도 있다. 따라온 이름을 덤프 경로로
     // 읽으면 "덤프 파일이 없습니다"로 끝난다.
+    if argv[i] == "--scatter" {
+        var n = 1
+        while i + n < argv.count && !argv[i + n].hasPrefix("-") && n <= 2 { n += 1 }
+        i += n
+        continue
+    }
     if argv[i] == "--stat" {
         if i + 1 < argv.count && !argv[i + 1].hasPrefix("-") { i += 2 } else { i += 1 }
         continue
@@ -122,6 +128,34 @@ if CommandLine.arguments.contains("--snapshots") {
         print("  \(pad(String(describing: r.date), 14))"
               + "\(pad("\(r.byteCount / 1024 / 1024)MB", 8))"
               + "읽음 \(fmt.localizedString(for: r.capturedAt, relativeTo: Date()))")
+    }
+    exit(0)
+}
+
+// 산점도를 실제 자료로 훑는다. 어긋난 선수가 실제로 잡히는지 본다.
+if let i = CommandLine.arguments.firstIndex(of: "--scatter") {
+    var q = PlayerQuery()
+    q.minMinutes = 450
+    q.excludeOwnClub = false
+    q.leagues = [snapshot.me.league]
+    let one = CommandLine.arguments.count > i + 2
+    let x = StatColumn.all.first { $0.id == (one ? CommandLine.arguments[i + 1] : "xg") } ?? .expectedGoals
+    let y = StatColumn.all.first { $0.id == (one ? CommandLine.arguments[i + 2] : "goals") } ?? .goals
+    let out = snapshot.statScatter(q, x: x, y: y, basis: .total)
+    print("\n  \(x.koreanName) × \(y.koreanName) — \(out.points.count)명"
+          + (out.percentile ? " (백분위로 그림)" : " (원값)"))
+    print("  " + String(repeating: "─", count: 78))
+    // 어긋난 정도가 큰 순서 — 산점도에서 눈에 띄어야 하는 선수들이다.
+    let gap = out.points.map { (p: $0, d: $0.y - $0.x) }.sorted { $0.d > $1.d }
+    for r in gap.prefix(5) {
+        print("  넘침 \(pad(r.p.player.displayName, 18))"
+              + "\(pad(x.text(r.p.x, basis: .total), 8))→ \(pad(y.text(r.p.y, basis: .total), 8))"
+              + "\(r.p.player.club ?? "")")
+    }
+    for r in gap.suffix(3).reversed() {
+        print("  모자람 \(pad(r.p.player.displayName, 17))"
+              + "\(pad(x.text(r.p.x, basis: .total), 8))→ \(pad(y.text(r.p.y, basis: .total), 8))"
+              + "\(r.p.player.club ?? "")")
     }
     exit(0)
 }

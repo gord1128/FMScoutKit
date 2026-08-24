@@ -328,3 +328,64 @@ struct StatGridTests {
         #expect(topCHA.cell(.passesAttempted)?.percentile == 100)
     }
 }
+
+/// 산점도의 점.
+///
+/// 표는 한 지표로 줄을 세우고, 산점도는 **두 지표가 어긋나는 선수**를 찾는다 —
+/// xG 는 높은데 골이 없는 선수, 압박은 많은데 태클이 없는 선수.
+@Suite("스탯 산점도")
+struct StatScatterTests {
+
+    private static func p(_ id: UInt32, league: String = "EPL",
+                          passes: Int, shots: Int) -> Player {
+        var d = [Int](repeating: 0, count: 60)
+        d[4] = passes; d[13] = shots
+        return makePlayer(id: id, league: league, club: "C\(league)",
+                          season: SeasonStats(
+                            summary: [900, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 700],
+                            detail: d))
+    }
+
+    @Test("두 축의 값을 함께 낸다")
+    func twoAxes() throws {
+        let players = (0..<6).map { Self.p(UInt32(100 + $0), passes: 100 + $0 * 50, shots: 10 + $0) }
+        let pts = StatTable.scatter(players: players, x: .passesAttempted, y: .shots,
+                                    basis: .total, minMinutes: 450)
+        let one = try #require(pts.first { $0.player.id == 103 })
+        #expect(one.x == 250)
+        #expect(one.y == 13)
+    }
+
+    @Test("한쪽 축에 값이 없으면 점을 안 찍는다")
+    func needsBoth() {
+        // 슈팅을 기록하지 않는 리그의 선수를 x=0 에 찍으면 "한 번도 안 쐈다"가 된다.
+        let ok = (0..<5).map { Self.p(UInt32(100 + $0), passes: 400 + $0, shots: 5 + $0) }
+        let noShots = (0..<5).map { Self.p(UInt32(200 + $0), league: "NOSHOT",
+                                           passes: 400 + $0, shots: 0) }
+        let pts = StatTable.scatter(players: ok + noShots, x: .passesAttempted, y: .shots,
+                                    basis: .total, minMinutes: 450)
+        #expect(pts.allSatisfy { $0.player.league == "EPL" })
+    }
+
+    @Test("리그가 여럿이면 백분위로 그린다")
+    func manyLeaguesUsePercentile() throws {
+        // 90분당 패스 시도가 약한 리그 20회, 강한 리그 45회다. 원값으로 한 판에 찍으면
+        // 리그가 두 덩이로 갈려 보이고, 그건 선수의 차이가 아니라 리그의 차이다.
+        var players = (0..<6).map { Self.p(UInt32(100 + $0), passes: 800 + $0 * 20, shots: 10 + $0) }
+        players += (0..<6).map { Self.p(UInt32(200 + $0), league: "L2",
+                                        passes: 100 + $0 * 20, shots: 10 + $0) }
+        let pts = StatTable.scatter(players: players, x: .passesAttempted, y: .shots,
+                                    basis: .total, minMinutes: 450)
+        #expect(StatTable.scatterUsesPercentile(players: players, minMinutes: 450) == true)
+        // 두 리그의 1등이 같은 자리(100)에 온다 — 그게 리그 보정이다.
+        let bestL1 = try #require(pts.first { $0.player.id == 105 })
+        let bestL2 = try #require(pts.first { $0.player.id == 205 })
+        #expect(bestL1.x == bestL2.x)
+    }
+
+    @Test("리그가 하나면 원값 그대로 그린다")
+    func oneLeagueUsesRaw() {
+        let players = (0..<6).map { Self.p(UInt32(100 + $0), passes: 100 + $0 * 50, shots: 10) }
+        #expect(StatTable.scatterUsesPercentile(players: players, minMinutes: 450) == false)
+    }
+}
