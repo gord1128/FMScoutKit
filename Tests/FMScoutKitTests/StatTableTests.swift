@@ -435,3 +435,58 @@ struct StatDefaultLeagueTests {
         #expect(q.leagues == ["잉글랜드 프리미어 리그"])
     }
 }
+
+/// 스탯 표의 포지션 필터.
+///
+/// **검색과 뜻이 다르다.** 검색은 "이 자리를 메울 수 있는가"를 묻지만, 스탯 표는 실제로
+/// 해낸 것을 견주는 자리다. 왼쪽 풀백만 뛴 선수가 중앙 수비도 뚫려 있다는 이유로
+/// 중앙 수비 표에 끼면, 그 선수의 숫자는 중앙 수비의 숫자가 아니다.
+@Suite("스탯 — 주 포지션")
+struct MainPositionTests {
+
+    private static func p(_ id: UInt32, _ ratings: [Position: Int]) -> Player {
+        var r = [Int](repeating: 1, count: 15)
+        for (pos, v) in ratings { r[pos.rawValue] = v }
+        return makePlayer(id: id, positionRatings: r)
+    }
+
+    @Test("숙련도가 가장 높은 자리가 주 포지션이다")
+    func highestWins() {
+        let leftBack = Self.p(1, [.dl: 20, .dc: 15])
+        #expect(leftBack.mainPositions == [.dl])
+    }
+
+    @Test("같은 값이면 둘 다 주 포지션이다")
+    func tiesCountBoth() {
+        // 진짜로 두 자리를 다 보는 선수다. 하나를 임의로 고르면 그 선수가 한쪽 표에서
+        // 통째로 사라진다.
+        let both = Self.p(1, [.dl: 20, .dc: 20, .dm: 10])
+        #expect(Set(both.mainPositions) == [.dl, .dc])
+    }
+
+    @Test("뛸 수 있는 자리가 없으면 비어 있다")
+    func noneIsEmpty() {
+        #expect(Self.p(1, [:]).mainPositions.isEmpty)
+    }
+
+    @Test("스탯 표는 주 포지션으로 거른다")
+    func statsFilterUsesMain() {
+        var q = PlayerQuery()
+        q.positions = [.dc]
+        q.mainPositionOnly = true
+        let leftBack = Self.p(1, [.dl: 20, .dc: 15])
+        let centreBack = Self.p(2, [.dc: 20, .dl: 15])
+        #expect(q.admits(leftBack, age: 25, myClub: nil) == false)
+        #expect(q.admits(centreBack, age: 25, myClub: nil) == true)
+    }
+
+    @Test("검색은 그대로 뛸 수 있는 자리로 거른다")
+    func searchKeepsPlayable() {
+        // 자리를 메울 사람을 찾을 때는 "중앙 수비도 된다"가 쓸모 있는 정보다.
+        var q = PlayerQuery()
+        q.positions = [.dc]
+        let leftBack = Self.p(1, [.dl: 20, .dc: 15])
+        #expect(q.mainPositionOnly == false)
+        #expect(q.admits(leftBack, age: 25, myClub: nil) == true)
+    }
+}

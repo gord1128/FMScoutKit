@@ -50,6 +50,14 @@ public struct PlayerQuery: Sendable, Equatable {
     /// 걸고 연다.
     public var minMinutes: Int?
 
+    /// 포지션 조건을 **주 포지션**으로만 볼 것인가.
+    ///
+    /// 검색과 스탯 표는 같은 조건 객체를 쓰지만 이 자리에서 뜻이 갈린다. 검색은
+    /// "이 자리를 메울 수 있는가"를 묻는다 — 왼쪽 풀백이 중앙 수비도 된다는 것은
+    /// 쓸모 있는 정보다. 스탯 표는 실제로 해낸 것을 견주는 자리라, 왼쪽 풀백만 뛴 선수의
+    /// 숫자를 중앙 수비 표에 놓으면 **그 숫자는 중앙 수비의 숫자가 아니다.**
+    public var mainPositionOnly = false
+
     public init() {}
 
     public var isEmpty: Bool {
@@ -91,8 +99,16 @@ public struct PlayerQuery: Sendable, Equatable {
         // 등번호를 묻지 않는다 — 유스가 등번호를 가진 경우가 오히려 드물다.
         if !(p.isSeniorRegistered || (includeYouth && p.isAcademy)) { return false }
         if !text.isEmpty && !p.matchesName(text) { return false }
-        if !positions.isEmpty
-            && !positions.contains(where: { p.familiarity($0).isPlayable }) { return false }
+        if !positions.isEmpty {
+            let ok: Bool
+            if mainPositionOnly {
+                let his = Set(p.mainPositions)
+                ok = positions.contains { his.contains($0) }
+            } else {
+                ok = positions.contains { p.familiarity($0).isPlayable }
+            }
+            if !ok { return false }
+        }
         if !leagues.isEmpty && !(p.league.map(leagues.contains) ?? false) { return false }
         // 이적 가치를 **모르는** 선수는 값싼 선수가 아니다. "이 값 이하"는 값을 아는
         // 선수에게만 할 수 있는 말이다.

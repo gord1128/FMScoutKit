@@ -182,6 +182,20 @@ public struct Player: Identifiable, Sendable {
 
     public var bestPosition: Position? { playablePositions.first }
 
+    /// **주 포지션** — 숙련도가 가장 높은 자리들.
+    ///
+    /// 실제로 어느 자리에서 뛰었는지는 메모리에서 못 읽는다(남의 오프셋 표에도 자리별
+    /// 숙련도뿐이고, 게임도 그 값을 잘 안 보여 준다). 그래서 숙련도 최고치를 주 포지션의
+    /// 대신으로 쓴다.
+    ///
+    /// **같은 값이 여럿이면 전부 준다.** 임의로 하나를 고르면 두 자리를 다 보는 선수가
+    /// 한쪽 표에서 통째로 사라진다.
+    public var mainPositions: [Position] {
+        let playable = playablePositions
+        guard let top = playable.map({ positionRatings[$0.rawValue] }).max() else { return [] }
+        return playable.filter { positionRatings[$0.rawValue] == top }
+    }
+
     public var isGoalkeeper: Bool { familiarity(.gk).isPlayable }
 
     // ── 어느 풀에 드는 선수인가 ───────────────────────────────────────────────
