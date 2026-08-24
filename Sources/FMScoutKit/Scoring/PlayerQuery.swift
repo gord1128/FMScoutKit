@@ -59,6 +59,24 @@ public struct PlayerQuery: Sendable, Equatable {
             && minMinutes == nil
     }
 
+    /// 스탯 화면을 열 때 걸어 둘 리그를 정한다. 바꿨으면 `true`.
+    ///
+    /// 리그를 안 걸면 393개 리그의 1등이 위에 몰려 발굴이 아니라 리그 목록이 된다.
+    /// 그래서 내 리그 하나를 기본으로 건다.
+    ///
+    /// **다시 걸지 말지는 `lastDefaulted` 가 정한다.** 예전에는 앱 실행당 한 번만 걸어서,
+    /// 앱을 켜 둔 채 다른 세이브를 열면 프리미어가 걸린 채로 남았다 — K리그 세이브에서
+    /// 표가 통째로 비고, 그 칩은 목록 밖이라 맨 뒤에 덧붙어서 왜 비었는지 알아채기도
+    /// 어려웠다. 내가 뛰는 리그가 바뀌었을 때만 다시 건다.
+    ///
+    /// 승격·강등도 바뀐 것으로 본다. 같은 세이브라도 내가 뛰는 리그가 달라진 것이고,
+    /// 그 리그를 걸어 주는 편이 맞다.
+    public mutating func applyDefaultLeague(_ myLeague: String, lastDefaulted: String?) -> Bool {
+        guard lastDefaulted != myLeague else { return false }
+        leagues = [myLeague]
+        return true
+    }
+
     /// 점수를 매기기 **전에** 거르는 조건.
     ///
     /// 검색과 스탯 테이블이 같은 것을 쓴다 — 두 화면이 조건을 따로 들고 있으면 같은

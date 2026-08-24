@@ -389,3 +389,49 @@ struct StatScatterTests {
         #expect(StatTable.scatterUsesPercentile(players: players, minMinutes: 450) == false)
     }
 }
+
+/// 세이브가 바뀌면 걸어 둔 리그도 따라가야 한다.
+@Suite("스탯 — 기본 리그")
+struct StatDefaultLeagueTests {
+
+    @Test("처음에는 내 리그를 건다")
+    func firstTime() {
+        var q = PlayerQuery()
+        let changed = q.applyDefaultLeague("잉글랜드 프리미어 리그", lastDefaulted: nil)
+        #expect(changed == true)
+        #expect(q.leagues == ["잉글랜드 프리미어 리그"])
+    }
+
+    @Test("같은 세이브에서는 고른 것을 덮지 않는다")
+    func keepsUserChoice() {
+        // 사용자가 일부러 리그를 바꿨는데 새로 읽을 때마다 되돌리면 못 쓴다.
+        var q = PlayerQuery()
+        q.leagues = ["독일 분데스리가", "프랑스 리그 1"]
+        let changed = q.applyDefaultLeague("잉글랜드 프리미어 리그",
+                                           lastDefaulted: "잉글랜드 프리미어 리그")
+        #expect(changed == false)
+        #expect(q.leagues == ["독일 분데스리가", "프랑스 리그 1"])
+    }
+
+    @Test("다른 세이브를 열면 새 리그로 바뀐다")
+    func newSaveResets() {
+        // **여기가 고친 자리다.** 앱을 켜 둔 채 다른 세이브를 열면 예전에는 프리미어가
+        // 걸린 채로 남아, K리그 세이브에서 표가 통째로 비었다.
+        var q = PlayerQuery()
+        q.leagues = ["잉글랜드 프리미어 리그"]
+        let changed = q.applyDefaultLeague("대한민국 K리그1",
+                                           lastDefaulted: "잉글랜드 프리미어 리그")
+        #expect(changed == true)
+        #expect(q.leagues == ["대한민국 K리그1"])
+    }
+
+    @Test("승격·강등도 새 리그로 본다")
+    func promotionCounts() {
+        // 같은 세이브라도 내가 뛰는 리그가 바뀐 것이라, 그 리그를 걸어 주는 편이 맞다.
+        var q = PlayerQuery()
+        q.leagues = ["잉글랜드 EFL 챔피언십"]
+        #expect(q.applyDefaultLeague("잉글랜드 프리미어 리그",
+                                     lastDefaulted: "잉글랜드 EFL 챔피언십") == true)
+        #expect(q.leagues == ["잉글랜드 프리미어 리그"])
+    }
+}
