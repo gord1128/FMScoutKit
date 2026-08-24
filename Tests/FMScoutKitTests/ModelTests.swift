@@ -164,7 +164,7 @@ func makePlayer(
         currentReputation: 5000, worldReputation: 3000, homeReputation: 6000,
         guideValue: guideValue, transferValue: 2_000_000, birthDate: FMDate(packed: birthDate),
         isFemale: false, club: club, clubCode: "JUV", league: league,
-        clubReputation: clubReputation, parentClub: parentClub, teamID: teamID, teamKind: teamKind, squadListConfirmed: squadListConfirmed,
+        clubReputation: clubReputation, clubUid: 680, parentClub: parentClub, teamID: teamID, teamKind: teamKind, squadListConfirmed: squadListConfirmed,
         weeklyWage: weeklyWage,
         contractExpiry: FMDate(packed: contractExpiry), squadNumber: squadNumber,
         transferStatus: transferStatus,

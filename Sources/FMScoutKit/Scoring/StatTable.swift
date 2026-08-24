@@ -92,6 +92,61 @@ public enum StatTable {
         }
     }
 
+    // ── 여러 열 ──────────────────────────────────────────────────────────────
+
+    /// 한 칸. 값이 없으면 칸 자체가 없다 — **0으로 바꾸지 않는다.**
+    public struct Cell: Sendable {
+        public let value: Double
+        /// 그 선수 자신의 리그 안에서의 백분위. 표본이 얇으면 `nil`.
+        public let percentile: Double?
+    }
+
+    public struct GridRow: Sendable, Identifiable {
+        public var id: Player.ID { player.id }
+        public let player: Player
+        let byColumn: [String: Cell]
+
+        public func cell(_ c: StatColumn) -> Cell? { byColumn[c.id] }
+    }
+
+    /// 여러 열을 한 표에 놓는다.
+    ///
+    /// 열이 하나뿐이면 "압박을 잘하는 선수"까지만 물을 수 있다. 실제로 찾고 싶은 것은
+    /// "압박도 잘하고 패스도 좋은 선수"이고, 그건 두 열을 나란히 놔야 보인다.
+    ///
+    /// **줄에 들어가는 기준은 `sortBy` 열 하나다.** 다른 열은 값이 없으면 그 칸만 비고
+    /// 줄은 남는다 — 스웨덴 5부 선수는 압박이 없지만 패스는 있으므로, 압박이 없다고
+    /// 패스 순위에서까지 지우면 없는 사실을 만드는 것이다. 반대로 줄 세우는 열에 값이
+    /// 없으면 어디에 놓을지 정할 수가 없어서 줄을 못 만든다.
+    public static func grid(players: [Player], columns: [StatColumn], sortBy: StatColumn,
+                            basis: StatBasis, minMinutes: Int,
+                            leagueStrength: [String: Double] = [:]) -> [GridRow]
+    {
+        // 열마다 따로 센다 — 리그가 그 지표를 기록하는지도, 백분위 풀도 열마다 다르다.
+        var wanted = columns
+        if !wanted.contains(sortBy) { wanted.append(sortBy) }
+        var byPlayer: [Player.ID: [String: Cell]] = [:]
+        for column in wanted {
+            for r in rows(players: players, column: column, basis: basis,
+                          minMinutes: minMinutes, leagueStrength: leagueStrength) {
+                byPlayer[r.player.id, default: [:]][column.id] =
+                    Cell(value: r.value, percentile: r.percentile)
+            }
+        }
+
+        var out: [GridRow] = []
+        for p in players {
+            guard let cells = byPlayer[p.id], cells[sortBy.id] != nil else { continue }
+            out.append(GridRow(player: p, byColumn: cells))
+        }
+
+        func key(_ r: GridRow) -> (Double, Double, Double) {
+            let c = r.cell(sortBy)
+            return (c?.percentile ?? -1, leagueStrength[r.player.league ?? ""] ?? 0, c?.value ?? 0)
+        }
+        return out.sorted { key($0) > key($1) }
+    }
+
     /// 오름차순 표본에서의 백분위 — **나보다 낮은 선수의 비율**.
     ///
     /// 처음에는 `(아래 + 동점/2) / n` 으로 셌는데, 그러면 **최댓값이 리그 크기에 따라
@@ -123,6 +178,23 @@ extension Snapshot {
         var strength = [String: Double]()
         for p in leagues.all { strength[p.name] = p.standard }
         return StatTable.rows(players: pool, column: column, basis: basis,
+                              minMinutes: query.minMinutes ?? 0, leagueStrength: strength)
+    }
+}
+
+extension Snapshot {
+    /// 조건에 맞는 선수를 여러 열로 낸다. 검색과 **같은 술어**를 쓴다.
+    public func statGrid(_ query: PlayerQuery, columns: [StatColumn], sortBy: StatColumn,
+                         basis: StatBasis) -> [StatTable.GridRow]
+    {
+        var pool: [Player] = []
+        pool.reserveCapacity(2048)
+        for p in players where query.admits(p, age: age(of: p), myClub: me.club) {
+            pool.append(p)
+        }
+        var strength = [String: Double]()
+        for l in leagues.all { strength[l.name] = l.standard }
+        return StatTable.grid(players: pool, columns: columns, sortBy: sortBy, basis: basis,
                               minMinutes: query.minMinutes ?? 0, leagueStrength: strength)
     }
 }

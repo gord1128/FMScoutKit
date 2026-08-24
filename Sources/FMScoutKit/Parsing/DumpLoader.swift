@@ -321,6 +321,8 @@ struct RawPlayer: Decodable {
     let rep: Int, wrep: Int, hrep: Int
     let gv: UInt32, xv: UInt32, dob: UInt32, fem: Int
     let club: String, code: String, lg: String, clubrep: Int
+    /// 구단 uid — 엠블럼 팩이 이 번호로 파일 이름을 짓는다 (FMProbe 1.41~).
+    let cuid: UInt32?
     let pclub: String?        // 원소속 — 임대 중일 때만 존재
     let wage: UInt32, exp: UInt32, sq: Int, cflag: Int, team: UInt32
     let tt: Int?          // 팀 유형 — FMProbe 1.17 이전 덤프엔 없음
@@ -386,6 +388,7 @@ extension Player {
             clubCode: r.code.isEmpty ? nil : r.code,
             league: r.lg.isEmpty ? nil : r.lg,
             clubReputation: r.clubrep,
+            clubUid: r.cuid,
             parentClub: r.pclub,
             teamID: r.team,
             teamKind: r.tt.flatMap(TeamKind.init(raw:)),

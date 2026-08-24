@@ -250,3 +250,81 @@ struct StatPercentileTests {
         #expect(a == 25)   // 아래가 하나 / (5 − 1)
     }
 }
+
+/// 여러 열을 한 표에 놓기.
+///
+/// 열이 하나뿐이면 "압박을 잘하는 선수"까지만 물을 수 있다. 실제로 찾고 싶은 것은
+/// "압박도 잘하고 패스도 좋은 선수"이고, 그건 두 열을 나란히 놔야 보인다.
+@Suite("스탯 표 — 여러 열")
+struct StatGridTests {
+
+    private static func p(_ id: UInt32, league: String = "EPL", minutes: Int = 900,
+                          passes: Int = 0, pressures: Int = 0, goals: Int = 0) -> Player {
+        var d = [Int](repeating: 0, count: 60)
+        d[4] = passes; d[51] = pressures
+        return makePlayer(id: id, league: league, club: "C\(league)",
+                          season: SeasonStats(
+                            summary: [minutes, 10, 10, 0, goals, 0, 0, 0, 0, 0, 0, 0, 0, 700],
+                            detail: d))
+    }
+
+    @Test("한 줄에 여러 값이 실린다")
+    func manyCells() throws {
+        let rows = StatTable.grid(players: [Self.p(1, passes: 600, pressures: 100)],
+                                  columns: [.passesAttempted, .pressuresAttempted],
+                                  sortBy: .passesAttempted, basis: .total, minMinutes: 450)
+        let r = try #require(rows.first)
+        #expect(r.cell(.passesAttempted)?.value == 600)
+        #expect(r.cell(.pressuresAttempted)?.value == 100)
+    }
+
+    @Test("정렬은 고른 열이 정한다")
+    func sortColumnDecides() {
+        // 1번은 패스가 많고 2번은 압박이 많다. 무엇으로 줄 세우냐에 따라 순서가 바뀐다.
+        let a = Self.p(1, passes: 900, pressures: 10)
+        let b = Self.p(2, passes: 100, pressures: 200)
+        let byPass = StatTable.grid(players: [a, b], columns: [.passesAttempted, .pressuresAttempted],
+                                    sortBy: .passesAttempted, basis: .total, minMinutes: 450)
+        let byPress = StatTable.grid(players: [a, b], columns: [.passesAttempted, .pressuresAttempted],
+                                     sortBy: .pressuresAttempted, basis: .total, minMinutes: 450)
+        #expect(byPass.first?.player.id == 1)
+        #expect(byPress.first?.player.id == 2)
+    }
+
+    @Test("기록 안 하는 리그는 그 칸만 비고 줄은 남는다")
+    func missingCellKeepsTheRow() throws {
+        // 스웨덴 5부는 압박을 기록하지 않지만 패스는 기록한다. 압박 칸이 없다고 그 선수를
+        // 표에서 통째로 지우면 패스 순위에서도 사라진다 — 그건 없는 사실을 만드는 것이다.
+        let epl = (0..<5).map { Self.p(UInt32(100 + $0), passes: 500, pressures: 80 + $0) }
+        let swe = (0..<5).map { Self.p(UInt32(200 + $0), league: "SWE5", passes: 400 + $0, pressures: 0) }
+        let rows = StatTable.grid(players: epl + swe,
+                                  columns: [.passesAttempted, .pressuresAttempted],
+                                  sortBy: .passesAttempted, basis: .total, minMinutes: 450)
+        #expect(rows.count == 10)
+        let swede = try #require(rows.first { $0.player.league == "SWE5" })
+        #expect(swede.cell(.passesAttempted)?.value != nil)
+        // 0 이 아니라 **없음**이어야 한다.
+        #expect(swede.cell(.pressuresAttempted) == nil)
+    }
+
+    @Test("정렬 열에 값이 없는 선수는 줄을 못 만든다")
+    func noValueInSortColumn() {
+        // 압박으로 줄을 세우는데 압박을 모르면 어디에 놓을지 정할 수가 없다.
+        let epl = (0..<5).map { Self.p(UInt32(100 + $0), passes: 500, pressures: 80 + $0) }
+        let swe = (0..<5).map { Self.p(UInt32(200 + $0), league: "SWE5", passes: 400, pressures: 0) }
+        let rows = StatTable.grid(players: epl + swe,
+                                  columns: [.passesAttempted, .pressuresAttempted],
+                                  sortBy: .pressuresAttempted, basis: .total, minMinutes: 450)
+        #expect(rows.allSatisfy { $0.player.league == "EPL" })
+    }
+
+    @Test("백분위도 칸마다 자기 리그 안에서 매긴다")
+    func percentilePerCell() throws {
+        var players = (0..<6).map { Self.p(UInt32(100 + $0), passes: 100 + $0 * 100) }
+        players += (0..<6).map { Self.p(UInt32(200 + $0), league: "CHA", passes: 50 + $0 * 10) }
+        let rows = StatTable.grid(players: players, columns: [.passesAttempted],
+                                  sortBy: .passesAttempted, basis: .total, minMinutes: 450)
+        let topCHA = try #require(rows.first { $0.player.id == 205 })
+        #expect(topCHA.cell(.passesAttempted)?.percentile == 100)
+    }
+}

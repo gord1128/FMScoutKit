@@ -75,6 +75,10 @@ public struct Player: Identifiable, Sendable {
     public let clubCode: String?
     public let league: String?
     public let clubReputation: Int
+    /// 구단 uid. **엠블럼 팩이 이 번호로 파일 이름을 짓는다.**
+    /// 이름이 아니라 번호인 것은 팩이 그렇게 만들어져 있어서다 — 같은 구단 이름이
+    /// 여러 나라에 있고, 이름은 언어에 따라 바뀐다. FMProbe 1.41 이전 덤프에는 없다.
+    public let clubUid: UInt32?
     /// The club that owns his contract, when it is not the club he turns out for — which is
     /// exactly what a loan is. `nil` for everyone else.
     public let parentClub: String?
