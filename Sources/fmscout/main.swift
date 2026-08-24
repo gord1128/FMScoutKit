@@ -174,6 +174,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--stat") {
     q.minMinutes = 450
     q.excludeOwnClub = false
 
+    // 여러 열은 열마다 한 번씩 훑는다. 화면이 기본으로 여섯 열을 켜므로 그 값을 잰다.
     let started = Date()
     let rows = snapshot.statRows(q, column: column, basis: .per90)
     let took = Date().timeIntervalSince(started)

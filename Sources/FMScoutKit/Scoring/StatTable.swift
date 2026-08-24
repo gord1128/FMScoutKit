@@ -41,6 +41,55 @@ public enum StatTable {
     /// 어느 쪽으로도 아슬아슬하지 않다.
     static let recordingShare = 0.5
 
+    /// 자격을 갖춘 선수와 리그별 묶음.
+    ///
+    /// **열마다 다시 만들지 않는다.** 예전에는 열 하나마다 10만 명을 처음부터 훑어서,
+    /// 기본 여섯 열이 4.37초 · 스물세 열이 13.9초였다. 자격 심사와 리그 묶기는 열과
+    /// 무관하므로 한 번만 한다.
+    struct Pool {
+        let players: [Player]
+        let seasons: [SeasonStats]
+        /// 리그 이름 → ``players`` 안의 자리들.
+        let byLeague: [String: [Int]]
+
+        init(_ all: [Player], minMinutes: Int) {
+            var ps = [Player](), ss = [SeasonStats](), idx = [String: [Int]]()
+            ps.reserveCapacity(all.count / 4)
+            for p in all {
+                guard let s = p.season, s.minutes >= minMinutes else { continue }
+                idx[p.league ?? "", default: []].append(ps.count)
+                ps.append(p); ss.append(s)
+            }
+            players = ps; seasons = ss; byLeague = idx
+        }
+    }
+
+    /// 한 열의 값과 백분위. 리그가 이 지표를 기록하지 않으면 그 리그는 통째로 빠진다.
+    static func cells(_ pool: Pool, column: StatColumn, basis: StatBasis) -> [Player.ID: Cell] {
+        var out = [Player.ID: Cell](minimumCapacity: pool.players.count)
+        for (_, idxs) in pool.byLeague {
+            var vals = [(i: Int, v: Double)]()
+            vals.reserveCapacity(idxs.count)
+            for i in idxs {
+                if let v = column.value(pool.seasons[i], basis: basis) { vals.append((i, v)) }
+            }
+            guard !vals.isEmpty else { continue }
+            // **셀 수 있는 지표에만 건다** — 골은 대부분의 선수가 0이라 같은 규칙을 걸면
+            // 리그가 통째로 사라진다.
+            if column.isUniversal {
+                let nonZero = vals.count { $0.v > 0 }
+                guard Double(nonZero) / Double(vals.count) >= recordingShare else { continue }
+            }
+            let sorted = vals.map(\.v).sorted()
+            let enough = sorted.count >= minimumPool
+            for r in vals {
+                out[pool.players[r.i].id] = Cell(
+                    value: r.v, percentile: enough ? percentile(of: r.v, in: sorted) : nil)
+            }
+        }
+        return out
+    }
+
     /// - Parameters:
     ///   - minMinutes: 이만큼 못 뛴 선수는 아예 빠진다. 화면 기본값은 450분(다섯 경기)이다.
     ///   - leagueStrength: 리그 이름 → 세기. **백분위가 같을 때 가르는 데 쓴다.**
@@ -50,39 +99,14 @@ public enum StatTable {
                             basis: StatBasis, minMinutes: Int,
                             leagueStrength: [String: Double] = [:]) -> [Row]
     {
-        // 1. 자격을 갖춘 선수만 남긴다. 시즌 기록이 없거나 이 지표에 값이 없으면 줄이 없다.
-        var qualified: [(player: Player, value: Double)] = []
-        for p in players {
-            guard let s = p.season, s.minutes >= minMinutes,
-                  let v = column.value(s, basis: basis) else { continue }
-            qualified.append((p, v))
+        let pool = Pool(players, minMinutes: minMinutes)
+        let cells = cells(pool, column: column, basis: basis)
+        var out = [Row]()
+        out.reserveCapacity(cells.count)
+        for p in pool.players {
+            guard let c = cells[p.id] else { continue }
+            out.append(Row(player: p, value: c.value, percentile: c.percentile))
         }
-
-        // 2. 리그마다 이 지표를 기록하는지 본다. 기록하지 않는 리그는 통째로 뺀다.
-        //    **셀 수 있는 지표에만 건다** — 골은 대부분의 선수가 0이라 같은 규칙을 걸면
-        //    리그가 통째로 사라진다.
-        var byLeague: [String: [(player: Player, value: Double)]] = [:]
-        for row in qualified {
-            byLeague[row.player.league ?? "", default: []].append(row)
-        }
-        if column.isUniversal {
-            byLeague = byLeague.filter { _, rows in
-                let nonZero = rows.count { $0.value > 0 }
-                return Double(nonZero) / Double(rows.count) >= recordingShare
-            }
-        }
-
-        // 3. 리그 안에서 백분위를 매긴다.
-        var out: [Row] = []
-        for (_, rows) in byLeague {
-            let sorted = rows.map(\.value).sorted()
-            let enough = sorted.count >= minimumPool
-            for r in rows {
-                let pct = enough ? percentile(of: r.value, in: sorted) : nil
-                out.append(Row(player: r.player, value: r.value, percentile: pct))
-            }
-        }
-
         // 백분위가 먼저인 것은 그것이 리그 보정을 거친 값이기 때문이다. 같으면 강한
         // 리그를 위로 올리고, 리그 세기를 모르면 원값으로 가른다.
         func strength(_ r: Row) -> Double { leagueStrength[r.player.league ?? ""] ?? 0 }
@@ -122,22 +146,22 @@ public enum StatTable {
                             basis: StatBasis, minMinutes: Int,
                             leagueStrength: [String: Double] = [:]) -> [GridRow]
     {
-        // 열마다 따로 센다 — 리그가 그 지표를 기록하는지도, 백분위 풀도 열마다 다르다.
+        // 자격 심사와 리그 묶기는 열과 무관하다 — **한 번만** 한다.
+        let pool = Pool(players, minMinutes: minMinutes)
         var wanted = columns
         if !wanted.contains(sortBy) { wanted.append(sortBy) }
-        var byPlayer: [Player.ID: [String: Cell]] = [:]
+        var byPlayer = [Player.ID: [String: Cell]](minimumCapacity: pool.players.count)
         for column in wanted {
-            for r in rows(players: players, column: column, basis: basis,
-                          minMinutes: minMinutes, leagueStrength: leagueStrength) {
-                byPlayer[r.player.id, default: [:]][column.id] =
-                    Cell(value: r.value, percentile: r.percentile)
+            for (id, cell) in cells(pool, column: column, basis: basis) {
+                byPlayer[id, default: [:]][column.id] = cell
             }
         }
 
-        var out: [GridRow] = []
-        for p in players {
-            guard let cells = byPlayer[p.id], cells[sortBy.id] != nil else { continue }
-            out.append(GridRow(player: p, byColumn: cells))
+        var out = [GridRow]()
+        out.reserveCapacity(byPlayer.count)
+        for p in pool.players {
+            guard let cs = byPlayer[p.id], cs[sortBy.id] != nil else { continue }
+            out.append(GridRow(player: p, byColumn: cs))
         }
 
         func key(_ r: GridRow) -> (Double, Double, Double) {
