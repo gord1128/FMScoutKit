@@ -223,9 +223,15 @@ public struct Snapshot: Sendable {
     }
 }
 
-public enum DumpError: Error, CustomStringConvertible {
+/// **`LocalizedError` 까지 단다.** `CustomStringConvertible` 만으로는 `localizedDescription` 이
+/// 이 문구를 쓰지 않는다 — Foundation 이 「The operation couldn't be completed.
+/// (FMScoutKit.DumpError error 1.)」를 대신 내놓는다. 앱은 오류를 그 이름으로 그리므로,
+/// 여기 무엇을 적든 화면에는 그 영문 한 줄만 떴다.
+public enum DumpError: Error, LocalizedError, CustomStringConvertible {
     case fileNotFound(URL)
     case malformed(String)
+
+    public var errorDescription: String? { description }
 
     public var description: String {
         switch self {
@@ -265,6 +271,20 @@ public enum DumpLoader {
         guard !raw.my.club.isEmpty else {
             throw DumpError.malformed("맡은 클럽을 찾지 못함 — 세이브를 불러온 뒤 다시 읽기")
         }
+        // **한 명도 안 남으면 성공이 아니다.** 예전에는 `compactMap` 이 조용히 전부 버렸다.
+        // 프로브가 능력치를 하나 늘리면 11만 명이 통째로 걸러지는데 `load` 는 성공하고,
+        // 화면은 「연결됨」인 채로 전부 비어 있었다 — 원인을 찾을 실마리가 아무 데도 없다.
+        //
+        // 목록 자체가 비어 있는 것은 두지 않는다. `my` 블록만 보는 덤프가 그 모양이고,
+        // 그건 형식이 깨진 것이 아니다. 문제는 **선수가 있는데 하나도 못 읽는** 경우다.
+        let players = raw.players.compactMap(Player.init(raw:))
+        if players.isEmpty, let first = raw.players.first {
+            throw DumpError.malformed([
+                "선수 \(raw.players.count)명을 하나도 읽지 못함.",
+                first.widthMismatch ?? "칸 수는 맞는데 읽히지 않음.",
+                "설정에서 FMProbe 갱신하기.",
+            ].joined(separator: " "))
+        }
         return Snapshot(
             me: ManagedTeam(manager: raw.my.manager, club: raw.my.club,
                             league: raw.my.league, teamID: raw.my.team,
@@ -273,7 +293,7 @@ public enum DumpLoader {
                             wageBudget: raw.my.wageBudget ?? 0,
                             facilities: raw.my.facilities),
             date: raw.my.date.flatMap(FMDate.init(packed:)),
-            players: raw.players.compactMap(Player.init(raw:))
+            players: players
         )
     }
 }
@@ -356,9 +376,22 @@ extension RawPlayer {
     }
 }
 
+extension RawPlayer {
+    /// 칸 너비가 우리가 아는 것과 다르면 **어디가 어떻게** 다른지. 맞으면 `nil`.
+    ///
+    /// 판정과 문구를 같은 자리에 둔다. 예전에는 `guard` 가 조용히 `nil` 을 돌려줄 뿐이라,
+    /// 무엇이 안 맞았는지 아는 코드가 아무 데도 없었다.
+    var widthMismatch: String? {
+        if at.count != 55 { return "능력치 칸이 \(at.count)개 — 55개여야 함." }
+        if po.count != 15 { return "포지션 칸이 \(po.count)개 — 15개여야 함." }
+        if pers.count != 8 { return "성격 칸이 \(pers.count)개 — 8개여야 함." }
+        return nil
+    }
+}
+
 extension Player {
     init?(raw r: RawPlayer) {
-        guard r.at.count == 55, r.po.count == 15, r.pers.count == 8 else { return nil }
+        guard r.widthMismatch == nil else { return nil }
         self.init(
             id: r.uid,
             firstName: r.first,

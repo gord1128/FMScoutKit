@@ -29,12 +29,17 @@ public struct ProbeBridge: Sendable {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    public enum Failure: Error, CustomStringConvertible {
+    /// `LocalizedError` 인 이유는 `DumpError` 와 같다 — 그것 없이는 `localizedDescription` 이
+    /// 이 문구를 버린다. 부르는 쪽이 타입을 알아보고 `description` 을 꺼내 줄 것이라고
+    /// 기대하지 않는다.
+    public enum Failure: Error, LocalizedError, CustomStringConvertible {
         case gameNotRunning
         case noResponse(seconds: Int)
         case dumpUnchanged
         /// 요청을 파일로 남기지 못했다. 프로브는 아무것도 못 봤으므로 기다릴 것도 없다.
         case commandNotPlaced(URL)
+
+        public var errorDescription: String? { description }
 
         public var description: String {
             switch self {

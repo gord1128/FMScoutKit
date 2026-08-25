@@ -122,6 +122,55 @@ struct DumpLoaderTests {
             .data(using: .utf8)!
         #expect(throws: DumpError.self) { try DumpLoader.load(data: data) }
     }
+
+    /// 선수가 있는데 **하나도** 못 읽으면 그것은 성공이 아니다.
+    ///
+    /// 프로브가 능력치를 하나 늘리면 11만 명이 통째로 걸러진다. 예전에는 `compactMap` 이
+    /// 조용히 전부 버리고 `load` 는 성공해서, 화면이 「연결됨」인 채로 전부 비어 있었다 —
+    /// 원인을 찾을 실마리가 아무 데도 없는 종류의 고장이다.
+    @Test("한 명도 못 읽으면 무엇이 안 맞는지 말하고 실패한다")
+    func everyRowDroppedIsAFailure() {
+        func row(_ uid: Int, attributes: Int) -> String {
+            """
+            {"uid":\(uid),"first":"넓은","last":"칸","common":"","nat":"이탈리아",\
+            "ca":100,"pa":100,"h":180,"cond":9000,"rep":1,"wrep":1,"hrep":1,\
+            "gv":0,"xv":0,"dob":\(2000 << 16 | 1),"fem":0,"club":"X","code":"X",\
+            "lg":"X","clubrep":1,"wage":1,"exp":0,"sq":1,"cflag":0,"team":1,\
+            "at":[\(Array(repeating: "50", count: attributes).joined(separator: ","))],\
+            "po":[\(Array(repeating: "10", count: 15).joined(separator: ","))],\
+            "pers":[\(Array(repeating: "10", count: 8).joined(separator: ","))]}
+            """
+        }
+        let data = """
+        {"my":{"manager":"보스","club":"Juventus","league":"L","team":881},
+        "players":[\(row(1, attributes: 56)),\(row(2, attributes: 56))]}
+        """.data(using: .utf8)!
+
+        do {
+            _ = try DumpLoader.load(data: data)
+            Issue.record("한 명도 못 읽었는데 성공했다")
+        } catch let e as DumpError {
+            // **몇 명을 못 읽었고 무엇이 몇 칸인지**가 문구에 있어야 한다. 그 둘이 없으면
+            // 「형식이 맞지 않음」만 남고, 그건 어디를 볼지 알려 주지 않는다.
+            #expect(e.description.contains("2명"))
+            #expect(e.description.contains("56개"))
+            #expect(e.description.contains("55개여야"))
+            #expect(e.description.contains("FMProbe 갱신"))
+            // **앱은 오류를 `localizedDescription` 으로 그린다.** `LocalizedError` 를 안 달면
+            // 여기까지 공들여 쓴 문구가 「The operation couldn't be completed.」로 바뀐다.
+            #expect((e as Error).localizedDescription == e.description)
+        } catch {
+            Issue.record("엉뚱한 오류: \(error)")
+        }
+    }
+
+    /// 반대쪽도 지킨다 — `my` 블록만 보는 덤프는 선수 목록이 비어 있는 것이 정상이다.
+    @Test("선수 목록 자체가 비어 있는 것은 실패가 아니다")
+    func anEmptyListIsFine() throws {
+        let data = #"{"my":{"manager":"보스","club":"Juventus","league":"L","team":1},"players":[]}"#
+            .data(using: .utf8)!
+        #expect(try DumpLoader.load(data: data).players.isEmpty)
+    }
 }
 
 /// 컨디션 세 칸.
