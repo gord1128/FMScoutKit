@@ -137,16 +137,27 @@ public enum AdvisorContext {
 
         var blocks = [String]()
         for column in columns.prefix(2) {
-            let rows = snapshot.statRows(query, column: column, basis: .per90).prefix(6)
+            let all = snapshot.statRows(query, column: column, basis: .per90)
+            let rows = all.prefix(6)
             guard !rows.isEmpty else { continue }
-            let lines = rows.map { r -> String in
+            func line(_ r: StatTable.Row, rank: Int? = nil) -> String {
                 let value = column.text(r.value, basis: .per90)
                 let pct = r.percentile.map { " · 리그 \(Int($0.rounded())) 백분위" } ?? ""
                 let mine = r.player.club == snapshot.me.club ? " (우리)" : ""
-                return "  \(r.player.displayName)\(mine) — \(value)\(pct)"
+                let place = rank.map { " · 전체 \($0)위" } ?? ""
+                return "  \(r.player.displayName)\(mine) — \(value)\(pct)\(place)"
             }
-            blocks.append("\(column.koreanName) 상위(90분당 · \(snapshot.me.league) · "
-                + "450분 이상):\n" + lines.joined(separator: "\n"))
+            var block = "\(column.koreanName) 상위(90분당 · \(snapshot.me.league) · "
+                + "450분 이상):\n" + rows.map { line($0) }.joined(separator: "\n")
+
+            // **기준선이 없으면 상위 목록은 남의 이야기다.** 「우리 수미보다 압박 잘하는
+            // 선수」를 물으려면 우리 최고가 어디쯤인지가 먼저 있어야 한다. 위에 이미
+            // 실렸으면 다시 적지 않는다.
+            if let i = all.firstIndex(where: { $0.player.club == snapshot.me.club }),
+               !rows.contains(where: { $0.player.club == snapshot.me.club }) {
+                block += "\n  우리 최고:\n" + line(all[i], rank: i + 1)
+            }
+            blocks.append(block)
         }
         guard !blocks.isEmpty else { return "" }
         return "\n\n" + blocks.joined(separator: "\n\n")
