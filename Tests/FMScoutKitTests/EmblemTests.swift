@@ -108,16 +108,28 @@ struct EmblemTests {
 struct EmblemLiveTests {
     static let folder = URL(fileURLWithPath: "/Volumes/Hyeon/FM26/graphics")
 
+    /// 이 폴더가 부팅 디스크 밖에 있는가. 시간 천장을 여기에 맞춘다.
+    static let external: Bool = {
+        (try? folder.resourceValues(forKeys: [.volumeIsInternalKey]))?
+            .volumeIsInternal == false
+    }()
+
     @Test("실제 팩에서 규칙을 배운다", .enabled(if: FileManager.default
         .fileExists(atPath: EmblemLiveTests.folder.path)))
     func learnsRealPacks() {
         let t = Date()
         let packs = EmblemPacks(graphicsFolder: Self.folder)
         let took = Date().timeIntervalSince(t)
-        print("  팩 \(packs.packCount)개 · \(String(format: "%.2f", took))초")
+        print("  팩 \(packs.packCount)개 · \(String(format: "%.2f", took))초\(Self.external ? " (외장)" : "")")
         #expect(!packs.isEmpty)
-        // 얼굴 팩이 0.6초였다. 78,522장짜리 폴더를 훑어도 그 언저리여야 한다.
-        #expect(took < 8)
+        // 8초는 폴더가 **내장 디스크에** 있던 시절에 잰 값이다(얼굴 팩 0.6초). 팩이 외장으로
+        // 옮겨 간 뒤로는 캐시가 식었을 때 그 안에 못 들어온다 — 78,522장짜리 폴더 하나를
+        // 읽는 것만 USB 로 1.1초이고, `00 logos` 와 `01 metallic_logos` 를 다 훑기 때문이다.
+        //
+        // **그렇다고 이 단언을 버리지는 않는다.** 항목마다 `stat` 을 걸던 시절이 24초였고
+        // 얼굴 트리까지 같은 식으로 훑으면 분 단위가 된다. 그 회귀를 잡는 것이 목적이라
+        // 어디에 있는 폴더인지에 따라 천장을 달리 둔다.
+        #expect(took < (Self.external ? 20 : 8))
 
         // 실측으로 확인한 파일 하나 — `00 logos/Clubs/Normal/1000037_club.png`.
         let hit = packs.url(for: 1000037)

@@ -250,7 +250,10 @@ public extension TransferPlan {
                 }
             } else if goodEnough {
                 verdict = .keep
-                reasons.append("\(scope.label) 상위 \(Int(100 - pct))%")
+                // **기준은 계획 전체에 하나뿐이라 줄의 정보가 아니다.** 줄마다 붙이면
+                // 스무 줄이 같은 스물세 글자로 시작하고, 눈은 매번 그 앞부분을 지나야
+                // 변하는 숫자에 닿는다. 기준은 화면이 카드 머리에 한 번 적는다.
+                reasons.append("상위 \(Int(100 - pct))%")
             } else if willBe {
                 verdict = .keep
                 reasons.append("현재 \(Int(pct))퍼센타일이지만 성장 후 \(Int(projectedPct))퍼센타일 도달 전망")
