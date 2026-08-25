@@ -75,6 +75,40 @@ struct SnapshotStoreTests {
         #expect(store.latest?.date == day(2025, 194))
     }
 
+    /// 보관은 **지우고 쓰는 것이 아니라 바꿔 끼우는 것**이어야 한다.
+    ///
+    /// 지나간 인게임 날짜는 다시 읽을 수 없다 — 이 저장소가 있는 이유가 그것이다. 그런데
+    /// 예전 코드는 자리를 먼저 비우고 나서 압축했다. 그 사이에 쓰기가 실패하면(디스크가
+    /// 찼을 때가 그렇다) 갈아끼우려던 하루가 통째로 사라졌다.
+    ///
+    /// 임시 파일 자리에 **폴더를 놓아** 쓰기를 실패시킨다. 실패는 던져야 하고, 그때
+    /// 이미 보관돼 있던 스냅샷은 열리는 상태 그대로 남아 있어야 한다.
+    @Test("쓰기가 실패해도 이미 보관된 날짜는 살아남는다")
+    func aFailedWriteKeepsTheDayAlreadyHeld() throws {
+        let store = tempStore()
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        let file = store.directory.appendingPathComponent("dump.json")
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        try dumpJSON(date: UInt32(2025 << 16 | 193), uids: [1, 2]).write(to: file)
+
+        let first = try #require(try store.archive(dumpAt: file).ref)
+        #expect(try store.load(first).players.count == 2)
+
+        // 임시 파일이 놓일 자리를 폴더로 막는다.
+        let temp = store.directory.appendingPathComponent(".2025-193.partial")
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        try dumpJSON(date: UInt32(2025 << 16 | 193), uids: [1, 2, 3]).write(to: file)
+        #expect(throws: (any Error).self) { try store.archive(dumpAt: file) }
+
+        // 옛것이 그대로 있고, 여전히 열린다.
+        #expect(store.all().count == 1)
+        let held = try #require(store.all().first)
+        #expect(held.date == day(2025, 193))
+        #expect(try store.load(held).players.count == 2)
+    }
+
     @Test("압축해 보관한 스냅샷을 그대로 되읽는다")
     func roundTrip() throws {
         let store = tempStore()

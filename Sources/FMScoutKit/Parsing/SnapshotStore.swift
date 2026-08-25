@@ -78,13 +78,23 @@ public struct SnapshotStore: Sendable {
             return .alreadyHave(existing)
         }
 
-        try? FileManager.default.removeItem(at: target)
+        // **보관된 날짜를 먼저 지우지 않는다.** 예전에는 지우고 나서 압축했는데, 그 사이에
+        // 압축이나 쓰기가 실패하면(디스크가 찼을 때가 그렇다) 지나간 인게임 날짜가 통째로
+        // 사라졌다 — 이 저장소가 존재하는 이유가 그 날짜는 다시 읽을 수 없다는 것이다.
+        // 새것을 옆에 다 만들어 놓고 마지막에 자리를 바꾼다. 그 전에 실패하면 옛것이 그대로다.
         let packed = try (raw as NSData).compressed(using: .zlib) as Data
-        // Write beside the target and move into place, so an interrupted archive never leaves a
-        // half-written snapshot that later reads as corrupt.
         let temp = directory.appendingPathComponent(".\(key(for: date)).partial")
+        // 실패해서 나가는 길에도 반쯤 쓴 임시 파일을 남기지 않는다.
+        defer { try? FileManager.default.removeItem(at: temp) }
         try packed.write(to: temp, options: .atomic)
-        try FileManager.default.moveItem(at: temp, to: target)
+        // `existing` 이 아니라 **파일이 실제로 있는지**로 가른다 — 자리에 파일은 있는데
+        // 이름이나 속성을 못 읽어 `ref(at:)` 가 nil 을 낸 경우에도 옛것을 밟지 않는다.
+        if FileManager.default.fileExists(atPath: target.path) {
+            // 자리 바꾸기는 원자적이다. 실패하면 옛 스냅샷이 자리에 그대로 남는다.
+            _ = try FileManager.default.replaceItemAt(target, withItemAt: temp)
+        } else {
+            try FileManager.default.moveItem(at: temp, to: target)
+        }
 
         guard let written = ref(at: target) else {
             throw CocoaError(.fileWriteUnknown)
