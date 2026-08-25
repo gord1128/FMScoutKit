@@ -324,7 +324,10 @@ public enum AdvisorContext {
         let budget = Budget(snapshot: snapshot)
         for t in plan.incoming.prefix(5) {
             let covers = t.positions.map(\.koreanName).joined(separator: "·")
-            lines.append("영입 후보(\(covers)):"
+            // 약점을 안 적으면 모델이 지어낸다. 강한 자리의 후보도 목록에 오르게 된 뒤로는
+            // 「약점: 」줄이 아예 없는 세이브가 생기고, 그때 후보만 보면 구멍처럼 읽힌다.
+            let why = t.fillsWeakness ? "" : ", 약점 아닌 자리"
+            lines.append("영입 후보(\(covers)\(why)):"
                 + describe(t, budget: budget, currency: currency, squad: snapshot.squad)
                     .trimmingCharacters(in: .whitespaces).dropFirst(2))
         }

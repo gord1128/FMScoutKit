@@ -131,6 +131,12 @@ public struct TransferPlan: Sendable {
         /// 이 영입이 자리의 노화를 고치는가. 서른 넘은 주전 자리에 서른 넘은 선수를 넣으면
         /// 같은 문제를 한 번 더 미루는 것이라, 점수와 별개로 말해 준다.
         public let solvesSuccession: Bool
+        /// 이 후보가 **약점으로 잡힌 자리**를 메우는가.
+        ///
+        /// 약점이 아닌 자리에서도 우리 주전보다 나은 선수는 후보가 된다. 둘은 급한 정도가
+        /// 다르므로 화면이 갈라 말해야 한다 — 다만 **순위에는 넣지 않는다.** 순위는 덮는
+        /// 자리 전부에서 얻는 개선 폭의 합 하나다.
+        public let fillsWeakness: Bool
 
         public var canRegister: Bool { registration?.fits ?? true }
 
@@ -141,7 +147,8 @@ public struct TransferPlan: Sendable {
                     registration: SquadRegistration.Verdict?,
                     fitness: TransferPlan.Fitness = .now, usefulYears: Int? = nil,
                     betterFromYear: Int? = 0,
-                    solvesSuccession: Bool = true) {
+                    solvesSuccession: Bool = true,
+                    fillsWeakness: Bool = true) {
             self.player = player
             self.age = age
             self.positions = positions
@@ -157,6 +164,7 @@ public struct TransferPlan: Sendable {
             self.usefulYears = usefulYears
             self.betterFromYear = betterFromYear
             self.solvesSuccession = solvesSuccession
+            self.fillsWeakness = fillsWeakness
         }
     }
 }
@@ -291,17 +299,32 @@ public extension TransferPlan {
         // already there by a margin worth a transfer window.
         var targets = [Target]()
         let ownIDs = Set(snapshot.players.filter { $0.club == me.club }.map(\.id))
-        for report in analysis.concerns {
+
+        // **약점이 없는 자리도 본다.**
+        //
+        // 예전에는 `analysis.concerns` 만 돌았다. 그러면 스쿼드가 좋을수록 화면이 비고,
+        // 열한 자리가 다 평균 위인 세이브에서는 후보가 **구조적으로 0명**이다. 발굴이
+        // 이 앱의 일인데 잘하고 있을 때 아무 말도 못 하는 셈이었다.
+        //
+        // 기준선은 그대로다 — 우리 주전보다 `minimumImprovement` 만큼 나아야 후보다.
+        // 강한 자리에서는 그 선을 넘는 선수가 애초에 드물어서 목록이 넘치지 않는다.
+        // 약점을 메우는 후보인지 아닌지는 **순위가 아니라 표시**로 간다(순위는 개선 폭 합 하나).
+        let flagged = Set(analysis.concerns.map(\.position))
+        let ordered = analysis.concerns + analysis.reports.filter { !flagged.contains($0.position) }
+
+        // 자리마다 11만 명을 다시 거르지 않는다. 자리와 무관한 조건은 한 번만 본다.
+        let eligible = snapshot.players.filter { p in
+            !ownIDs.contains(p.id)
+                && p.squadNumber != nil
+                && p.teamKind?.isFirstTeam != false
+                && (allowBiggerClubs || p.clubReputation <= reputation)
+        }
+
+        for report in ordered {
             let role = report.role
             let b = bench(role)
             let current = report.starter?.rating.score ?? 0
-            let pool = snapshot.players.filter { p in
-                !ownIDs.contains(p.id)
-                    && p.squadNumber != nil
-                    && p.teamKind?.isFirstTeam != false
-                    && p.familiarity(report.position).isPlayable
-                    && (allowBiggerClubs || p.clubReputation <= reputation)
-            }
+            let pool = eligible.filter { $0.familiarity(report.position).isPlayable }
             // 오늘 기준으로만 거르면 **장기 자산이 목록에 오르지도 못한다** — 스무 살짜리는
             // 지금 우리 주전보다 못한 것이 정상이다. 오늘이든 성장 후든 한 번이라도 기준을
             // 넘는 선수를 후보에 올리고, 어느 쪽인지는 `fitness`가 말한다.
@@ -368,7 +391,8 @@ public extension TransferPlan {
                                       improvement: score - current, projected: projected,
                                       monthsLeftOnContract: left, registration: verdict,
                                       fitness: fitness, usefulYears: useful, betterFromYear: from,
-                                      solvesSuccession: solves))
+                                      solvesSuccession: solves,
+                                      fillsWeakness: flagged.contains(report.position)))
                 kept += 1
             }
         }
@@ -390,7 +414,9 @@ public extension TransferPlan {
                     monthsLeftOnContract: better.monthsLeftOnContract,
                     registration: better.registration, fitness: better.fitness,
                     usefulYears: better.usefulYears, betterFromYear: better.betterFromYear,
-                    solvesSuccession: better.solvesSuccession)
+                    solvesSuccession: better.solvesSuccession,
+                    // 한 자리라도 약점을 메우면 약점을 메우는 후보다.
+                    fillsWeakness: better.fillsWeakness || other.fillsWeakness)
             } else {
                 merged[t.player.id] = t
                 order.append(t.player.id)

@@ -84,7 +84,8 @@ public struct Briefing: Sendable {
             out.append(Item(id: "opening-\(slot.position.rawValue)",
                             kind: .opening,
                             text: "\(slot.position.koreanName) 자리가 \(years)년 뒤 빕니다. "
-                                + "\(slot.starter.displayName)를 물려받을 사람이 지금 스쿼드에 없습니다.",
+                                + "\(slot.starter.displayName)\(slot.starter.displayName.objectParticle) "
+                                + "물려받을 사람이 지금 스쿼드에 없습니다.",
                             player: slot.starter))
         }
 
@@ -97,7 +98,8 @@ public struct Briefing: Sendable {
             out.append(Item(id: "listed-\(target.player.id)",
                             kind: .listed,
                             text: "\(target.player.displayName)"
-                                + "(\(target.player.club ?? "무소속"))가 \(status)에 올라 있습니다. "
+                                + "(\(target.player.club ?? "무소속"))"
+                                + "\(target.player.displayName.subjectParticle) \(status)에 올라 있습니다. "
                                 + "\(target.role.koreanName) 후보로 보던 선수입니다.",
                             player: target.player))
         }

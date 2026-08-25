@@ -81,9 +81,9 @@ public struct Budget: Sendable {
     public func note(for player: Player, squad: [Player]) -> String? {
         var parts = [String]()
         if let share = share(ofBudget: player.guideValue) {
-            parts.append(share > 1
-                ? "이적료가 예산의 \(Int(share * 100))%로 예산을 넘습니다"
-                : "이적료가 예산의 \(Int(share * 100))%")
+            // 「예산의 …%로 예산을 넘습니다」는 한 마디에 '예산'이 두 번이고, 넘는다는 말은
+            // 옆의 「예산 초과」 표가 이미 한다. 두 갈래를 같은 꼴로 맞춘다.
+            parts.append("이적료가 이적 예산의 \(Int(share * 100))%입니다")
         }
         if player.weeklyWage > 0, let rank = wageRank(player.weeklyWage, in: squad) {
             parts.append(rank == 1

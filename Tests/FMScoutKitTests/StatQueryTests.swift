@@ -97,3 +97,26 @@ struct StatQueryLiveTests {
         #expect(block.isEmpty)
     }
 }
+
+@Suite("영입 후보 — 실제 자료")
+struct IncomingLiveTests {
+    @Test("약점이 없어도 더 나은 선수를 찾는다",
+          .enabled(if: StatQueryLiveTests.snap != nil))
+    func findsUpgradesWithoutWeakness() throws {
+        let s = try #require(StatQueryLiveTests.snap)
+        let t = Date()
+        let plan = TransferPlan(snapshot: s, tactic: nil)
+        let took = Date().timeIntervalSince(t)
+        let analysis = SquadAnalysis(snapshot: s, scope: plan.scope, tactic: nil)
+        print("  약점 \(analysis.concerns.count)자리 · 후보 \(plan.incoming.count)명 · \(String(format: "%.2f", took))초")
+        for x in plan.incoming.prefix(6) {
+            print("    \(x.player.displayName) \(x.age.map { "\($0)세" } ?? "") · "
+                  + "\(x.role.koreanName) \(String(format: "%.1f", x.score)) "
+                  + "(+\(String(format: "%.1f", x.improvement))) · "
+                  + (x.fillsWeakness ? "약점 메움" : "더 나은 선수"))
+        }
+        // 시간은 찍기만 한다. 단독으로 재면 릴리스 0.8초지만 전체 실행에서는 다른 테스트와
+        // 코어를 나눠 써서 7초까지 간다 — 코드가 아니라 그날의 기계를 재는 셈이라 걸지 않는다.
+    }
+
+}
