@@ -273,7 +273,7 @@ struct StatGridTests {
         let rows = StatTable.grid(players: [Self.p(1, passes: 600, pressures: 100)],
                                   columns: [.passesAttempted, .pressuresAttempted],
                                   sortBy: .passesAttempted, basis: .total, minMinutes: 450)
-        let r = try #require(rows.first)
+        let r = try #require(rows.rows.first)
         #expect(r.cell(.passesAttempted)?.value == 600)
         #expect(r.cell(.pressuresAttempted)?.value == 100)
     }
@@ -287,8 +287,8 @@ struct StatGridTests {
                                     sortBy: .passesAttempted, basis: .total, minMinutes: 450)
         let byPress = StatTable.grid(players: [a, b], columns: [.passesAttempted, .pressuresAttempted],
                                      sortBy: .pressuresAttempted, basis: .total, minMinutes: 450)
-        #expect(byPass.first?.player.id == 1)
-        #expect(byPress.first?.player.id == 2)
+        #expect(byPass.rows.first?.player.id == 1)
+        #expect(byPress.rows.first?.player.id == 2)
     }
 
     @Test("기록 안 하는 리그는 그 칸만 비고 줄은 남는다")
@@ -300,11 +300,30 @@ struct StatGridTests {
         let rows = StatTable.grid(players: epl + swe,
                                   columns: [.passesAttempted, .pressuresAttempted],
                                   sortBy: .passesAttempted, basis: .total, minMinutes: 450)
-        #expect(rows.count == 10)
-        let swede = try #require(rows.first { $0.player.league == "SWE5" })
+        #expect(rows.rows.count == 10)
+        let swede = try #require(rows.rows.first { $0.player.league == "SWE5" })
         #expect(swede.cell(.passesAttempted)?.value != nil)
         // 0 이 아니라 **없음**이어야 한다.
         #expect(swede.cell(.pressuresAttempted) == nil)
+    }
+
+    @Test("정렬에서 빠진 인원을 센다")
+    func countsWhoFellOutOfTheSort() {
+        // 사라진 줄은 화면에서 조용히 없어진다. **몇 명이 빠졌는지 말해 주지 않으면**
+        // 압박으로 줄을 세운 사람은 표가 짧아진 것을 조건 탓으로 읽는다.
+        let epl = (0..<5).map { Self.p(UInt32(100 + $0), passes: 500, pressures: 80 + $0) }
+        let swe = (0..<2).map { Self.p(UInt32(200 + $0), league: "SWE5", passes: 400, pressures: 0) }
+        let byPress = StatTable.grid(players: epl + swe,
+                                     columns: [.passesAttempted, .pressuresAttempted],
+                                     sortBy: .pressuresAttempted, basis: .total, minMinutes: 450)
+        #expect(byPress.rows.count == 5)
+        #expect(byPress.droppedBySort == 2)
+
+        // 패스로 세우면 아무도 안 빠진다 — 그때는 할 말이 없다.
+        let byPass = StatTable.grid(players: epl + swe,
+                                    columns: [.passesAttempted, .pressuresAttempted],
+                                    sortBy: .passesAttempted, basis: .total, minMinutes: 450)
+        #expect(byPass.droppedBySort == 0)
     }
 
     @Test("정렬 열에 값이 없는 선수는 줄을 못 만든다")
@@ -315,7 +334,7 @@ struct StatGridTests {
         let rows = StatTable.grid(players: epl + swe,
                                   columns: [.passesAttempted, .pressuresAttempted],
                                   sortBy: .pressuresAttempted, basis: .total, minMinutes: 450)
-        #expect(rows.allSatisfy { $0.player.league == "EPL" })
+        #expect(rows.rows.allSatisfy { $0.player.league == "EPL" })
     }
 
     @Test("백분위도 칸마다 자기 리그 안에서 매긴다")
@@ -324,7 +343,7 @@ struct StatGridTests {
         players += (0..<6).map { Self.p(UInt32(200 + $0), league: "CHA", passes: 50 + $0 * 10) }
         let rows = StatTable.grid(players: players, columns: [.passesAttempted],
                                   sortBy: .passesAttempted, basis: .total, minMinutes: 450)
-        let topCHA = try #require(rows.first { $0.player.id == 205 })
+        let topCHA = try #require(rows.rows.first { $0.player.id == 205 })
         #expect(topCHA.cell(.passesAttempted)?.percentile == 100)
     }
 }

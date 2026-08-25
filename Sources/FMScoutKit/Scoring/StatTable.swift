@@ -125,6 +125,18 @@ public enum StatTable {
         public let percentile: Double?
     }
 
+    /// 표 한 장. 줄과, **줄 세우는 열에 값이 없어 빠진 인원**이다.
+    public struct Grid: Sendable {
+        public let rows: [GridRow]
+        /// 자격은 됐지만 정렬 열에 값이 없어 빠진 인원. 다른 열로 세우면 돌아온다.
+        public let droppedBySort: Int
+
+        public init(rows: [GridRow], droppedBySort: Int) {
+            self.rows = rows
+            self.droppedBySort = droppedBySort
+        }
+    }
+
     public struct GridRow: Sendable, Identifiable {
         public var id: Player.ID { player.id }
         public let player: Player
@@ -142,9 +154,12 @@ public enum StatTable {
     /// 줄은 남는다 — 스웨덴 5부 선수는 압박이 없지만 패스는 있으므로, 압박이 없다고
     /// 패스 순위에서까지 지우면 없는 사실을 만드는 것이다. 반대로 줄 세우는 열에 값이
     /// 없으면 어디에 놓을지 정할 수가 없어서 줄을 못 만든다.
+    ///
+    /// 빠진 인원은 **세어서 함께 낸다.** 사라진 줄은 화면에서 조용히 없어지므로, 표가
+    /// 짧아진 것을 조건 탓으로 읽게 된다 — 몇 명이 어느 열 때문에 빠졌는지는 표가 말한다.
     public static func grid(players: [Player], columns: [StatColumn], sortBy: StatColumn,
                             basis: StatBasis, minMinutes: Int,
-                            leagueStrength: [String: Double] = [:]) -> [GridRow]
+                            leagueStrength: [String: Double] = [:]) -> Grid
     {
         // 자격 심사와 리그 묶기는 열과 무관하다 — **한 번만** 한다.
         let pool = Pool(players, minMinutes: minMinutes)
@@ -159,8 +174,14 @@ public enum StatTable {
 
         var out = [GridRow]()
         out.reserveCapacity(byPlayer.count)
+        var dropped = 0
         for p in pool.players {
-            guard let cs = byPlayer[p.id], cs[sortBy.id] != nil else { continue }
+            guard let cs = byPlayer[p.id], cs[sortBy.id] != nil else {
+                // 자격은 되는데 줄 세우는 열만 없는 선수다. 조건에 걸려 아예 못 들어온
+                // 선수와 다르므로 따로 센다 — 다른 열로 세우면 돌아온다.
+                if byPlayer[p.id] != nil { dropped += 1 }
+                continue
+            }
             out.append(GridRow(player: p, byColumn: cs))
         }
 
@@ -168,7 +189,7 @@ public enum StatTable {
             let c = r.cell(sortBy)
             return (c?.percentile ?? -1, leagueStrength[r.player.league ?? ""] ?? 0, c?.value ?? 0)
         }
-        return out.sorted { key($0) > key($1) }
+        return Grid(rows: out.sorted { key($0) > key($1) }, droppedBySort: dropped)
     }
 
     // ── 산점도 ──────────────────────────────────────────────────────────────
@@ -268,7 +289,7 @@ extension Snapshot {
 extension Snapshot {
     /// 조건에 맞는 선수를 여러 열로 낸다. 검색과 **같은 술어**를 쓴다.
     public func statGrid(_ query: PlayerQuery, columns: [StatColumn], sortBy: StatColumn,
-                         basis: StatBasis) -> [StatTable.GridRow]
+                         basis: StatBasis) -> StatTable.Grid
     {
         var pool: [Player] = []
         pool.reserveCapacity(2048)
