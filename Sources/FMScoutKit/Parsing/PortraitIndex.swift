@@ -45,10 +45,9 @@ public struct PortraitPacks: Sendable {
                 }
                 return                      // 여기서 멈춘다 — 안쪽은 그림 파일뿐이다
             }
-            let kids = (try? fm.contentsOfDirectory(at: dir,
-                                                    includingPropertiesForKeys: [.isDirectoryKey],
-                                                    options: [.skipsHiddenFiles])) ?? []
-            for k in kids where (try? k.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+            // 엠블럼 쪽과 같은 이유로 항목마다 되묻지 않는다. 여기는 `config.xml` 에서
+            // 멈추므로 큰 폴더를 열 일이 드물지만, 규칙이 갈릴 이유가 없다.
+            for k in DirectoryScan.read(dir).subdirectories {
                 walk(k, depth: depth + 1)
             }
         }

@@ -56,19 +56,15 @@ public struct EmblemPacks: Sendable {
                 }
                 return
             }
-            let kids = (try? fm.contentsOfDirectory(at: dir,
-                                                    includingPropertiesForKeys: [.isDirectoryKey],
-                                                    options: [.skipsHiddenFiles])) ?? []
-            var hadChildDirectory = false
-            for k in kids {
-                if (try? k.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
-                    hadChildDirectory = true
-                    walk(k, depth: depth + 1)
-                }
+            // **항목마다 되묻지 않는다.** `readdir` 이 파일인지 폴더인지를 함께 주므로
+            // 한 번 읽으면 끝이다(`DirectoryScan`). 되묻던 시절 이 폴더 하나가 24초였다.
+            let listing = DirectoryScan.read(dir)
+            for k in listing.subdirectories {
+                walk(k, depth: depth + 1)
             }
-            // 하위 폴더가 없는 잎이면 이름 규칙을 배워 본다. 폴더를 이미 훑었으므로
-            // 파일 이름은 손에 있다 — 78,522개를 훑는 데 0.04초였다.
-            if !hadChildDirectory, let rule = Self.rule(dir: dir, names: kids.map(\.lastPathComponent)) {
+            // 하위 폴더가 없는 잎이면 이름 규칙을 배워 본다. 파일 이름은 이미 손에 있다.
+            if listing.subdirectories.isEmpty,
+               let rule = Self.rule(dir: dir, names: listing.files) {
                 found.append(rule)
             }
         }
