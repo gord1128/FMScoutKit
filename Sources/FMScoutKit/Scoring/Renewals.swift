@@ -104,25 +104,25 @@ public struct Renewals: Sendable {
 
             if entry.percentile < 40 && !growing {
                 action = .letGo
-                reasons.append("\(Int(entry.percentile))퍼센타일 — 같은 값이면 밖에서 더 나은 선수를 찾는다")
+                reasons.append("\(Int(entry.percentile))퍼센타일 — 같은 값이면 밖에서 더 나은 선수를 찾습니다")
             } else if growing && entry.percentile < 40 {
                 action = .extend
                 reasons.append("\(age ?? 0)세 · 지금 \(Int(entry.percentile))퍼센타일이지만 성장 중이다 — "
-                               + "값이 오르기 전에 묶는 자리다")
+                               + "값이 오르기 전에 묶는 자리입니다")
             } else if let useful, useful <= 1, (age ?? 0) >= 30 {
                 action = .cashIn
-                reasons.append("\(age ?? 0)세 · 이 수준이 \(useful)년 남았다 — 값이 남아 있을 때가 지금이다")
+                reasons.append("\(age ?? 0)세 · 이 수준이 \(useful)년 남았습니다 — 값이 남아 있을 때가 지금입니다")
             } else {
                 action = .extend
                 reasons.append("\(Int(entry.percentile))퍼센타일")
                 if cover == nil {
-                    reasons.append("이 자리를 볼 다른 선수가 우리 안에 없다")
+                    reasons.append("이 자리를 볼 다른 선수가 우리 안에 없습니다")
                 }
                 if left <= 12 {
-                    reasons.append("계약 \(left)개월 — 다른 구단과 이야기할 수 있게 되기 전에 끝내야 한다")
+                    reasons.append("계약 \(left)개월 — 다른 구단과 이야기할 수 있게 되기 전에 끝내야 합니다")
                 }
                 if let useful, useful <= 2 {
-                    reasons.append("다만 이 수준은 \(useful)년쯤 남았으니 길게 묶지 말 것")
+                    reasons.append("다만 이 수준은 \(useful)년쯤 남았으니 길게 묶지 마세요")
                 }
             }
 

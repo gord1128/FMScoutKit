@@ -243,10 +243,10 @@ public extension TransferPlan {
                     // 서른을 넘겼으면 장기 연장은 그 자체가 부채다. 갱신이냐 매각이냐를
                     // 사용자가 고르도록 남겨 둔다.
                     reasons.append("계약 \(months ?? 0)개월 · \(age)세 — 단기 연장으로 붙잡거나 "
-                        + "지금 이적료를 받거나, 둘 중 하나를 골라야 하는 시점")
+                        + "지금 이적료를 받거나, 둘 중 하나를 골라야 합니다")
                 } else {
                     reasons.append("계약 \(months ?? 0)개월 — 같은 수준으로 대체하기 어려운 선수를 "
-                        + "자유계약으로 잃게 된다")
+                        + "자유계약으로 잃게 됩니다")
                 }
             } else if goodEnough {
                 verdict = .keep
@@ -256,23 +256,23 @@ public extension TransferPlan {
                 reasons.append("상위 \(Int(100 - pct))%")
             } else if willBe {
                 verdict = .keep
-                reasons.append("현재 \(Int(pct))퍼센타일이지만 성장 후 \(Int(projectedPct))퍼센타일 도달 전망")
+                reasons.append("현재 \(Int(pct))퍼센타일이지만 성장 후 \(Int(projectedPct))퍼센타일에 닿을 전망입니다")
             } else if pct < 35 && (age ?? 30) > 23 {
                 verdict = .sell
-                reasons.append("\(scope.label) 하위 \(Int(pct))% · 성장 여지 없음")
+                reasons.append("\(scope.label) 하위 \(Int(pct))%이고 성장 여지가 없습니다")
             } else if let age, age >= 31, pct < 55 {
                 verdict = .sell
-                reasons.append("\(age)세 · \(Int(pct))퍼센타일 — 값이 남아 있을 때 정리")
+                reasons.append("\(age)세 · \(Int(pct))퍼센타일 — 값이 남아 있을 때 정리합니다")
             } else {
                 verdict = .fringe
-                reasons.append("\(Int(pct))퍼센타일 — 뎁스로는 쓸 수 있으나 대체 가능")
+                reasons.append("\(Int(pct))퍼센타일 — 뎁스로는 쓸 수 있지만 대체할 수 있습니다")
             }
 
             if expiring && verdict != .extend {
-                reasons.append("계약 \(months ?? 0)개월 — 지금이 마지막 이적료 회수 시점")
+                reasons.append("계약 \(months ?? 0)개월 — 지금이 이적료를 받을 마지막 시점입니다")
             }
             if p.weeklyWage >= 150_000 && pct < 60 {
-                reasons.append("주급 £\(p.weeklyWage / 1000)k — 기여 대비 과다")
+                reasons.append("주급 £\(p.weeklyWage / 1000)k — 기여에 비해 많습니다")
             }
             return Entry(player: p, age: age, role: role, score: rating.score, percentile: pct,
                          projected: projected, monthsLeftOnContract: months,

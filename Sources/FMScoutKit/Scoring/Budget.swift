@@ -82,13 +82,13 @@ public struct Budget: Sendable {
         var parts = [String]()
         if let share = share(ofBudget: player.guideValue) {
             parts.append(share > 1
-                ? "이적료가 예산의 \(Int(share * 100))% — 예산을 넘는다"
+                ? "이적료가 예산의 \(Int(share * 100))%로 예산을 넘습니다"
                 : "이적료가 예산의 \(Int(share * 100))%")
         }
         if player.weeklyWage > 0, let rank = wageRank(player.weeklyWage, in: squad) {
             parts.append(rank == 1
-                ? "주급은 우리 최고 연봉자보다 높다"
-                : "주급은 우리 \(rank)번째 수준")
+                ? "주급이 우리 최고 연봉자보다 높습니다"
+                : "주급이 우리 \(rank)번째 수준입니다")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
