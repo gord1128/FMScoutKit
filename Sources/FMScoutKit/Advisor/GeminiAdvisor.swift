@@ -63,7 +63,7 @@ public struct GeminiAdvisor: Advisor {
             throw AdvisorError.noAPIKey(searched: GeminiAdvisor.keyLocations)
         }
         do {
-            _ = try await send("'ok'이라고만 답하라.", schema: nil, model: models[0])
+            _ = try await sendRetrying("'ok'이라고만 답하라.", schema: nil, model: models[0])
             return .ok
         } catch AdvisorError.http(let status, _) where status == 429 {
             return .quotaExhausted
@@ -220,17 +220,52 @@ public struct GeminiAdvisor: Advisor {
     /// 형식 오류를 한도 문제로 착각해 사다리를 다 태우면 진짜 원인이 가려진다.
     private func send(_ prompt: String, schema: [String: Any]?) async throws -> String {
         guard key != nil else { throw AdvisorError.noAPIKey(searched: GeminiAdvisor.keyLocations) }
-        var lastError: Error?
         for candidate in models {
             do {
-                return try await send(prompt, schema: schema, model: candidate)
-            } catch AdvisorError.http(let status, let body) where status == 429 {
-                lastError = AdvisorError.http(status: status, body: body)
+                return try await sendRetrying(prompt, schema: schema, model: candidate)
+            } catch AdvisorError.http(let status, _) where status == 429 {
                 continue
             }
         }
-        _ = lastError
+        // 넷이 전부 429였으니 한도가 맞다. 다른 이유였다면 위에서 이미 던졌다.
         throw AdvisorError.quotaExhausted(tried: models)
+    }
+
+    /// 한 모델에 묻되, **잠깐 어긋난 것은 다시 물어본다.**
+    ///
+    /// 와이파이가 한 번 끊기거나 서버가 잠시 5xx를 내는 것은 다시 물으면 되는 일이다.
+    /// 그런데 그 한 번이 요청 전체를 죽였고, 사용자에게는 AI 기능이 고장 난 것과
+    /// 구별되지 않았다. 못 나간 요청은 한도를 쓰지 않으므로 다시 묻는 값도 싸다.
+    ///
+    /// 두 번까지, 0.5초 → 1.5초. 기다리는 동안 취소되면 밖으로 나간다.
+    private func sendRetrying(_ prompt: String, schema: [String: Any]?,
+                              model: String) async throws -> String {
+        for wait in [Duration.milliseconds(500), .milliseconds(1500)] {
+            do {
+                return try await send(prompt, schema: schema, model: model)
+            } catch let e where GeminiAdvisor.isTransient(e) {
+                try await Task.sleep(for: wait)
+            }
+        }
+        return try await send(prompt, schema: schema, model: model)
+    }
+
+    /// 다시 물어서 답이 달라질 수 있는 실패인가.
+    ///
+    /// **타임아웃은 뺀다.** 60초를 기다린 끝에 나오는 실패라, 다시 물으면 사용자가 도는
+    /// 동그라미를 2분 본다. 여기 남긴 것들은 전부 1초 안에 실패하는 것이라 다시 묻는 값이
+    /// 거의 0이다. 키가 틀렸다거나(4xx) 형식이 어긋난 것은 다시 물어도 같은 답이므로 뺀다.
+    /// **연결이 아예 없는 것도 뺀다** — 2초 기다렸다 같은 말을 하느니 바로 말하는 편이 낫다.
+    static func isTransient(_ error: Error) -> Bool {
+        if case AdvisorError.http(let status, _) = error { return (500..<600).contains(status) }
+        guard let url = error as? URLError else { return false }
+        switch url.code {
+        case .networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
+             .dnsLookupFailed, .badServerResponse:
+            return true
+        default:
+            return false
+        }
     }
 
     private func send(_ prompt: String, schema: [String: Any]?,
