@@ -83,9 +83,9 @@ public struct Briefing: Sendable {
             let years = succession?.horizon ?? 3
             out.append(Item(id: "opening-\(slot.position.rawValue)",
                             kind: .opening,
-                            text: "\(slot.position.koreanName) 자리가 \(years)년 뒤 빕니다. "
+                            text: "\(slot.position.koreanName) 자리가 \(years)년 뒤 빔. "
                                 + "\(slot.starter.displayName)\(slot.starter.displayName.objectParticle) "
-                                + "물려받을 사람이 지금 스쿼드에 없습니다.",
+                                + "물려받을 선수가 스쿼드에 없음.",
                             player: slot.starter))
         }
 
@@ -99,8 +99,8 @@ public struct Briefing: Sendable {
                             kind: .listed,
                             text: "\(target.player.displayName)"
                                 + "(\(target.player.club ?? "무소속"))"
-                                + "\(target.player.displayName.subjectParticle) \(status)에 올라 있습니다. "
-                                + "\(target.role.koreanName) 후보로 보던 선수입니다.",
+                                + "\(target.player.displayName.subjectParticle) \(status)에 올라 있음. "
+                                + "\(target.role.koreanName) 후보로 보던 선수.",
                             player: target.player))
         }
 
@@ -127,12 +127,12 @@ public struct Briefing: Sendable {
         let name = item.player.displayName
         let months = item.monthsLeft
         if months <= preContractMonths {
-            return "\(name)의 계약이 \(months)개월 남았습니다. "
-                + "이미 다른 구단과 사전계약할 수 있는 시점입니다."
+            return "\(name) 계약 \(months)개월 남음. "
+                + "이미 다른 구단이 사전계약을 걸 수 있음."
         }
         let until = months - preContractMonths
-        return "\(name)의 계약이 \(months)개월 남았습니다. "
-            + "\(until)개월 뒤면 다른 구단이 사전계약을 걸 수 있어 지금이 협상 적기입니다."
+        return "\(name) 계약 \(months)개월 남음. "
+            + "\(until)개월 뒤 사전계약이 열림 — 지금이 협상 적기."
     }
 
     /// **경기 수로 말하지 않는다.** 우리가 아는 축은 보관본과 보관본 사이다.

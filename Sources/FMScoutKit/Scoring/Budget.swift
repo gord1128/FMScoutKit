@@ -83,12 +83,12 @@ public struct Budget: Sendable {
         if let share = share(ofBudget: player.guideValue) {
             // 「예산의 …%로 예산을 넘습니다」는 한 마디에 '예산'이 두 번이고, 넘는다는 말은
             // 옆의 「예산 초과」 표가 이미 한다. 두 갈래를 같은 꼴로 맞춘다.
-            parts.append("이적료가 이적 예산의 \(Int(share * 100))%입니다")
+            parts.append("이적료가 이적 예산의 \(Int(share * 100))%")
         }
         if player.weeklyWage > 0, let rank = wageRank(player.weeklyWage, in: squad) {
             parts.append(rank == 1
-                ? "주급이 우리 최고 연봉자보다 높습니다"
-                : "주급이 우리 \(rank)번째 수준입니다")
+                ? "주급이 우리 최고 연봉자보다 높음"
+                : "주급 우리 \(rank)번째 수준")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

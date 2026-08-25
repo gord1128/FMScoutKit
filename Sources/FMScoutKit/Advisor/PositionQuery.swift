@@ -277,9 +277,9 @@ public struct PositionCandidates: Sendable {
     /// 이 목록을 어떤 조건으로 찾았는지, 사용자가 읽을 한 줄.
     public var note: String {
         switch (widenedToBiggerClubs, loweredToDepth) {
-        case (false, _): "우리 이하 명성 클럽에서 지금 우리 최고보다 나은 선수"
-        case (true, false): "우리 이하 명성 클럽에는 없어 더 큰 클럽까지 넓혔습니다"
-        case (true, true): "우리 최고보다 나은 선수는 없습니다 — 주전 다음을 받칠 선수로 찾았습니다"
+        case (false, _): "우리 이하 네임밸류 클럽에서 지금 우리 최고보다 나은 선수"
+        case (true, false): "우리 이하 네임밸류 클럽에 없어 더 큰 클럽까지 넓힘"
+        case (true, true): "우리 최고보다 나은 선수 없음 — 주전 다음을 받칠 선수로 찾음"
         }
     }
 }

@@ -101,53 +101,53 @@ public struct SquadRegistration: Sendable {
     /// What signing this player would do to the registration position.
     public func verdict(signing player: Player, on date: FMDate) -> Verdict {
         if let limit = rules.exemptUnderAge, let age = player.age(on: date), age < limit {
-            return Verdict(fits: true, reasons: ["\(limit)세 미만이라 등록 슬롯을 쓰지 않습니다"])
+            return Verdict(fits: true, reasons: ["\(limit)세 미만 — 등록 슬롯 안 씀"])
         }
         var blocking = [String](), warnings = [String]()
 
         if let free = slotsFree {
             if free <= 0 {
-                blocking.append("등록 인원 \(rules.squadCap!)명이 이미 찼습니다 — 방출·임대로 자리를 비워야 합니다")
+                blocking.append("등록 인원 \(rules.squadCap!)명 꽉 참 — 방출·임대로 자리 비우기")
             } else if free == 1 {
-                warnings.append("등록 슬롯이 하나 남았습니다")
+                warnings.append("등록 슬롯 하나 남음")
             }
         }
         let foreign = !rules.isDomestic(player.nationality)
         if foreign, player.isGoalkeeper, let cap = rules.foreignGoalkeeperMax,
            foreignGoalkeeperCount >= cap {
-            blocking.append(cap == 0 ? "이 리그는 외국인 골키퍼를 등록할 수 없습니다"
-                : "외국인 골키퍼 \(cap)명 한도가 찼습니다")
+            blocking.append(cap == 0 ? "이 리그는 외국인 골키퍼 등록 불가"
+                : "외국인 골키퍼 \(cap)명 한도 꽉 참")
         }
         if foreign, !rules.isEUEquivalent(player.nationality), let free = nonEUFree {
             if free <= 0 {
-                blocking.append("비EU 쿼터 \(rules.nonEULimit!)명이 이미 찼음 (\(player.nationality ?? "?"))")
+                blocking.append("비EU 쿼터 \(rules.nonEULimit!)명 꽉 참 (\(player.nationality ?? "?"))")
             } else if free == 1 {
-                warnings.append("마지막 비EU 자리를 쓰게 됩니다")
+                warnings.append("마지막 비EU 자리를 씀")
             }
         }
         if foreign, let free = foreignFree {
             if free <= 0 {
-                blocking.append("외국인 등록 한도 \(rules.foreignLimit!)명이 이미 찼습니다")
+                blocking.append("외국인 등록 한도 \(rules.foreignLimit!)명 꽉 참")
             } else if free == 1 {
-                warnings.append("마지막 외국인 자리를 쓰게 됩니다")
+                warnings.append("마지막 외국인 자리를 씀")
             }
         }
         if foreign, !rules.isEUEquivalent(player.nationality), let rule = rules.nonEUSignings {
             let nat = player.nationality ?? "?"
             if rule.firstSigningExemptNations.contains(nat) {
                 warnings.append("\(nat) 국적은 해외에서 처음 영입하는 한 명에 한해 비EU 쿼터에서 빠짐 "
-                    + "— 두 번째부터는 쿼터를 씁니다")
+                    + "— 두 번째부터는 쿼터를 씀")
             } else if let tier = rule.tier(existingNonEU: nonEUOwnedCount) {
                 var line = "비EU 보유 \(nonEUOwnedCount)명(임대 제외) → 이번 시즌 해외 영입 비EU는 "
                     + "\(tier.slots)명까지 출전 가능"
                 if tier.requiresInternationalCaps {
-                    line += " · A대표 5경기 이상 또는 지난 시즌 2회 이상 소집 조건이 붙습니다"
+                    line += " · A대표 5경기 이상 또는 지난 시즌 2회 이상 소집 조건"
                 }
                 warnings.append(line + " (2국적 보유 시 해당 없음)")
             }
         }
         if let open = rules.registrationOpen(on: date), !open {
-            warnings.append("지금은 등록 기간이 아닙니다 — 영입해도 등록 기간이 열려야 뜁니다")
+            warnings.append("지금은 등록 기간이 아님 — 영입해도 등록 기간이 열려야 뜀")
         }
         if foreign, !rules.homegrownIsMatchday, let min = rules.homegrownMin,
            let cap = rules.squadCap {
@@ -158,7 +158,7 @@ public struct SquadRegistration: Sendable {
             }
         }
         if foreign, let min = rules.nationalMin, domesticCount <= min {
-            warnings.append("\(rules.nation) 국적 \(min)명 요건 — 현재 \(domesticCount)명이라 여유가 없습니다")
+            warnings.append("\(rules.nation) 국적 \(min)명 요건 — 현재 \(domesticCount)명, 여유 없음")
         }
         // 출처가 흔들리는 규칙은 경고까지만 한다. FM이 다르게 모델링하는 리그에서 실제로는
         // 가능한 영입을 막아버리는 쪽이, 놓치는 쪽보다 나쁘다.

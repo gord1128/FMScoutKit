@@ -229,8 +229,8 @@ public enum DumpError: Error, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .fileNotFound(let u): "덤프 파일이 없습니다: \(u.path)"
-        case .malformed(let m): "덤프 형식이 올바르지 않습니다: \(m)"
+        case .fileNotFound(let u): "읽어 온 데이터 파일이 없음: \(u.path)"
+        case .malformed(let m): "데이터 형식이 맞지 않음: \(m)"
         }
     }
 }
@@ -263,7 +263,7 @@ public enum DumpLoader {
     public static func load(data: Data) throws -> Snapshot {
         let raw = try JSONDecoder().decode(RawDump.self, from: data)
         guard !raw.my.club.isEmpty else {
-            throw DumpError.malformed("맡은 클럽을 찾지 못했습니다 (my.club 비어 있음)")
+            throw DumpError.malformed("맡은 클럽을 찾지 못함 — 세이브를 불러온 뒤 다시 읽기")
         }
         return Snapshot(
             me: ManagedTeam(manager: raw.my.manager, club: raw.my.club,

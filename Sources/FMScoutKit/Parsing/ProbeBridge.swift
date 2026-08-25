@@ -37,11 +37,11 @@ public struct ProbeBridge: Sendable {
         public var description: String {
             switch self {
             case .gameNotRunning:
-                "FM26이 실행 중이 아닙니다. 게임을 켜고 세이브를 불러온 뒤 다시 시도하세요."
+                "FM26이 꺼져 있음. 게임 켜고 세이브 불러온 뒤 다시 누르기."
             case .noResponse(let s):
-                "FMProbe가 \(s)초 동안 응답하지 않았습니다. FM26을 껐다 켜고 다시 시도하세요."
+                "FMProbe가 \(s)초 동안 응답 없음. FM26 껐다 켜고 다시 누르기."
             case .dumpUnchanged:
-                "프로브는 응답했지만 덤프가 갱신되지 않았습니다."
+                "FMProbe는 응답했지만 데이터가 갱신되지 않음. FM26 껐다 켜고 다시 누르기."
             }
         }
     }

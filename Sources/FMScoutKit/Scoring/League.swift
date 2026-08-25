@@ -91,7 +91,7 @@ public struct BenchmarkScope: Sendable {
     public static func peers(of team: ManagedTeam, reputation: Int,
                              band: Double = 0.15) -> BenchmarkScope {
         let lo = Double(reputation) * (1 - band), hi = Double(reputation) * (1 + band)
-        return BenchmarkScope(label: "명성 \(Int(lo))~\(Int(hi)) 클럽") { p in
+        return BenchmarkScope(label: "네임밸류 \(Int(lo))~\(Int(hi)) 클럽") { p in
             p.squadNumber != nil && Double(p.clubReputation) >= lo
                 && Double(p.clubReputation) <= hi
         }

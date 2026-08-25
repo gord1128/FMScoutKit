@@ -61,8 +61,8 @@ struct BriefingTests {
     @Test("사전계약이 열리기까지 남은 개월을 센다")
     func countsDownToPreContract() {
         let sentence = Briefing(renewals: Self.renewals(monthsLeft: 11)).items.first!.text
-        #expect(sentence.contains("11개월 남았습니다"))
-        #expect(sentence.contains("5개월 뒤면"))       // 11 − 6
+        #expect(sentence.contains("11개월 남음"))
+        #expect(sentence.contains("5개월 뒤 사전계약이 열림"))       // 11 − 6
     }
 
     /// 이미 열려 있는데 "몇 개월 뒤면 열립니다"라고 하면 거짓이다.

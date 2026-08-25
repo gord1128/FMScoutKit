@@ -101,19 +101,19 @@ public enum AdvisorError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .noAPIKey(let searched):
-            "API 키를 찾지 못했습니다. 다음 중 한 곳에 두세요:\n" + searched.map { "  · \($0)" }
+            "API 키를 찾지 못함. 다음 중 한 곳에 두기:\n" + searched.map { "  · \($0)" }
                 .joined(separator: "\n")
         // **응답 원문을 화면에 쏟지 않는다.** 400~600자짜리 JSON 이 그대로 나갔는데,
         // 사용자가 그걸로 할 수 있는 일이 없다. 앱의 문구 기준이 「행동으로 이어지지 않는
         // 원인은 적지 않는다」인 이유가 이것이다.
         case .http(let status, _):
-            "요청이 실패했습니다 (HTTP \(status)). 잠시 뒤 다시 해 보세요."
+            "요청 실패 (HTTP \(status)). 잠시 뒤 다시 누르기."
         case .unexpectedResponse:
-            "응답을 알아보지 못했습니다. 잠시 뒤 다시 해 보세요."
+            "응답을 알아보지 못함. 잠시 뒤 다시 누르기."
         case .blocked(let reason):
-            "모델이 응답을 거부했습니다: \(reason)"
+            "모델이 응답을 거부함: \(reason)"
         case .quotaExhausted:
-            "오늘 무료 한도를 모두 썼습니다. 내일 다시 열립니다."
+            "오늘 무료 한도를 다 씀. 내일 다시 열림."
         }
     }
 }
