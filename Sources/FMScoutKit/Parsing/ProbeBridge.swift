@@ -33,6 +33,8 @@ public struct ProbeBridge: Sendable {
         case gameNotRunning
         case noResponse(seconds: Int)
         case dumpUnchanged
+        /// 요청을 파일로 남기지 못했다. 프로브는 아무것도 못 봤으므로 기다릴 것도 없다.
+        case commandNotPlaced(URL)
 
         public var description: String {
             switch self {
@@ -42,6 +44,10 @@ public struct ProbeBridge: Sendable {
                 "FMProbe가 \(s)초 동안 응답 없음. FM26 껐다 켜고 다시 누르기."
             case .dumpUnchanged:
                 "FMProbe는 응답했지만 데이터가 갱신되지 않음. FM26 껐다 켜고 다시 누르기."
+            // **프로브를 탓하지 않는다.** 요청이 아예 안 나갔으므로 게임을 껐다 켜는 것은
+            // 아무 소용이 없다. 막힌 것은 이쪽 폴더다.
+            case .commandNotPlaced(let u):
+                "FMProbe에 요청을 넣지 못함. 이 폴더에 쓸 수 있는지 확인하기:\n\(u.deletingLastPathComponent().path)"
             }
         }
     }
@@ -62,16 +68,19 @@ public struct ProbeBridge: Sendable {
         let logBefore = modified(logURL)
         try write("dump \(Self.playerListRVA)\n")
 
+        // **잠드는 것을 `try?` 로 삼키지 않는다.** 삼키면 취소된 뒤에도 루프가 쉬지 않고
+        // 돌아, 남은 시간(최대 90초) 내내 파일을 열고 로그를 통째로 읽는다. 취소는 여기서
+        // 밖으로 나가는 것이 맞다 — 기다리라고 시킨 사람이 이미 그만뒀다는 뜻이다.
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(400))
+            try await Task.sleep(for: .milliseconds(400))
             guard !FileManager.default.fileExists(atPath: commandURL.path) else { continue }
             // 이번 요청 뒤에 쓰인 로그여야 한다.
             guard let logNow = modified(logURL), logNow != logBefore else { continue }
             guard let log = try? String(contentsOf: logURL, encoding: .utf8),
                   log.contains("done. total") else { continue }
             // 덤프 쓰기가 로그 flush보다 늦을 수 있어 한 박자 둔다.
-            try? await Task.sleep(for: .milliseconds(600))
+            try await Task.sleep(for: .milliseconds(600))
             guard modified(dumpURL) != before else { throw Failure.dumpUnchanged }
             return dumpURL
         }
@@ -94,13 +103,25 @@ public struct ProbeBridge: Sendable {
         return FMDate(packed: packed)
     }
 
+    /// **놓지 못하면 그 자리에서 말한다.** 예전에는 배치가 둘 다 `try?` 였다. 그래서 폴더에
+    /// 쓸 수 없으면 요청이 조용히 사라지고, 90초 뒤에 「FMProbe가 응답 없음」이 떴다 —
+    /// 프로브는 아무것도 못 받았는데 프로브를 탓하고, 게임을 껐다 켜라고 시켰다.
     private func write(_ script: String) throws {
         let temp = commandURL.deletingLastPathComponent()
             .appendingPathComponent(".fmprobe.cmd.partial")
-        try Data(script.utf8).write(to: temp, options: .atomic)
-        _ = try? FileManager.default.replaceItemAt(commandURL, withItemAt: temp)
-        if FileManager.default.fileExists(atPath: temp.path) {
-            try? FileManager.default.moveItem(at: temp, to: commandURL)
+        do {
+            try Data(script.utf8).write(to: temp, options: .atomic)
+            // 자리에 옛 명령이 남아 있을 수 있다 — 플러그인이 아직 안 집어갔거나 게임이
+            // 꺼져 있었을 때다. 있으면 바꿔 끼우고 없으면 옮긴다. 둘 다 원자적이라
+            // 반쯤 쓰인 것을 집어가는 일이 없다.
+            if FileManager.default.fileExists(atPath: commandURL.path) {
+                _ = try FileManager.default.replaceItemAt(commandURL, withItemAt: temp)
+            } else {
+                try FileManager.default.moveItem(at: temp, to: commandURL)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: temp)
+            throw Failure.commandNotPlaced(commandURL)
         }
     }
 

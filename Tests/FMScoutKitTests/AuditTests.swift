@@ -277,3 +277,66 @@ struct ProbeStateTests {
         #expect(Self.bridge("{}").gameDate() == nil)
     }
 }
+
+/// 프로브에 요청을 넣는 자리.
+///
+/// 이 둘은 **실패했을 때 엉뚱한 곳을 탓하던** 버그다. 고쳐 두지 않으면 나중에 진짜
+/// 문제를 만났을 때 진단이 통째로 어긋난다.
+@Suite("프로브 요청")
+struct ProbeRequestTests {
+
+    private static func bridge() -> ProbeBridge {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("fmscout-req-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return ProbeBridge(directory: dir)
+    }
+
+    /// 요청을 파일로 남기지 못하면 **그 자리에서** 말해야 한다.
+    ///
+    /// 예전에는 배치가 둘 다 `try?` 라 조용히 사라졌고, 90초 뒤에 「FMProbe가 응답 없음」이
+    /// 떴다 — 프로브는 아무것도 못 받았는데 프로브를 탓하고 게임을 껐다 켜라고 시켰다.
+    /// 임시 파일이 놓일 자리를 폴더로 막아 쓰기를 실패시킨다.
+    @Test("요청을 못 넣으면 기다리지 않고 그 사실을 말한다")
+    func aBlockedFolderIsReportedAtOnce() async {
+        let b = Self.bridge()
+        defer { try? FileManager.default.removeItem(at: b.commandURL.deletingLastPathComponent()) }
+        let blocked = b.commandURL.deletingLastPathComponent()
+            .appendingPathComponent(".fmprobe.cmd.partial")
+        try? FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+
+        do {
+            _ = try await b.requestDump(isGameRunning: { true }, timeout: .seconds(2))
+            Issue.record("막힌 폴더인데 성공했다")
+        } catch let f as ProbeBridge.Failure {
+            guard case .commandNotPlaced = f else {
+                Issue.record("프로브를 탓하는 실패로 나왔다: \(f)"); return
+            }
+            // 프로브가 아니라 폴더를 가리켜야 한다.
+            #expect(!f.description.contains("FM26 껐다 켜고"))
+        } catch {
+            Issue.record("엉뚱한 오류: \(error)")
+        }
+    }
+
+    /// 기다리는 동안 취소되면 **밖으로 나가야 한다.**
+    ///
+    /// 잠드는 것을 `try?` 로 삼키던 시절에는 취소된 뒤에도 루프가 쉬지 않고 돌며 남은
+    /// 시간 내내 파일을 열고 로그를 통째로 읽었고, 끝에 가서 「응답 없음」을 던졌다.
+    @Test("기다리는 중에 취소되면 응답 없음이 아니라 취소로 끝난다")
+    func cancellationLeavesTheLoop() async throws {
+        let b = Self.bridge()
+        defer { try? FileManager.default.removeItem(at: b.commandURL.deletingLastPathComponent()) }
+
+        let task = Task { try await b.requestDump(isGameRunning: { true }, timeout: .seconds(2)) }
+        task.cancel()
+        do {
+            _ = try await task.value
+            Issue.record("취소했는데 성공했다")
+        } catch is CancellationError {
+            // 이것이 옳다.
+        } catch let f as ProbeBridge.Failure {
+            Issue.record("취소를 실패로 바꿔 말했다: \(f)")
+        }
+    }
+}
