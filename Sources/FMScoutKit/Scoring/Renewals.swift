@@ -107,11 +107,14 @@ public struct Renewals: Sendable {
                 reasons.append("\(Int(entry.percentile))퍼센타일 — 같은 값이면 밖에서 더 나은 선수를 찾습니다")
             } else if growing && entry.percentile < 40 {
                 action = .extend
-                reasons.append("\(age ?? 0)세 · 지금 \(Int(entry.percentile))퍼센타일이지만 성장 중이다 — "
+                reasons.append("\(age ?? 0)세 · 지금 \(Int(entry.percentile))퍼센타일이지만 성장 중입니다 — "
                                + "값이 오르기 전에 묶는 자리입니다")
             } else if let useful, useful <= 1, (age ?? 0) >= 30 {
                 action = .cashIn
-                reasons.append("\(age ?? 0)세 · 이 수준이 \(useful)년 남았습니다 — 값이 남아 있을 때가 지금입니다")
+                reasons.append(useful <= 0
+                               ? "\(age ?? 0)세 · 이 수준을 유지할 기간이 남지 않았습니다"
+                               : "\(age ?? 0)세 · 이 수준이 \(useful)년 남았습니다 — "
+                                 + "값이 남아 있을 때가 지금입니다")
             } else {
                 action = .extend
                 reasons.append("\(Int(entry.percentile))퍼센타일")

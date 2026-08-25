@@ -265,7 +265,7 @@ public extension TransferPlan {
                 reasons.append("\(age)세 · \(Int(pct))퍼센타일 — 값이 남아 있을 때 정리합니다")
             } else {
                 verdict = .fringe
-                reasons.append("\(Int(pct))퍼센타일 — 뎁스로는 쓸 수 있지만 대체할 수 있습니다")
+                reasons.append("\(Int(pct))퍼센타일 — 뎁스로는 쓰지만 갈아 끼울 수 있는 자리입니다")
             }
 
             if expiring && verdict != .extend {
