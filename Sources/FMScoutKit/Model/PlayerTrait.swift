@@ -238,7 +238,11 @@ public enum PlayerTrait: String, Sendable, CaseIterable {
     public var byte: Int { slot.byte }
     public var bit: Int { slot.bit }
 
-    public var koreanName: String {
+        /// **개념 대응까지 검증됨 (2026-08-26).** `languages.fmf`의 영문 표와 한글 표를 같은
+    /// 인덱스로 짝지어 61개 전부 대조했고 어긋난 것이 없다. 케이스 이름 몇 개는 옛 FM
+    /// 명칭이라 게임 영문과 다르지만(`asksToTake…` → 게임 `Demands to Take…`,
+    /// `likesToBeatManRepeatedly` → 게임 `Likes To Beat Opponent Repeatedly`) 한글은 맞다.
+public var koreanName: String {
         switch self {
         case .runsWithBallDownLeft: "왼쪽 측면 돌파 선호"
         case .runsWithBallDownRight: "오른쪽 측면 돌파 선호"

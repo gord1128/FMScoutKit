@@ -61,6 +61,16 @@ public enum Attribute: Int, CaseIterable, Sendable {
     ///
     /// **`체력`과 `지구력`을 다시 뒤집지 말 것.** 게임에서 `지구력`은 Stamina의 이름이고
     /// Natural Fitness는 `타고난 체력`이다. 예전에는 이 둘이 서로 바뀌어 있었다.
+    ///
+    /// **개념 대응까지 검증됨 (2026-08-26).** `languages.fmf`의 영문 표와 한글 표가 같은
+    /// 인덱스로 나란히 있어서, 영↔한을 짝지어 전수 대조했다. 능력치 47 · 특성 61 ·
+    /// 성격 8 · 숨은 능력치 5 = 121개 중 119개 일치. `Positioning`이 `위치 선정`으로
+    /// 되어 있었는데, 그 말이 나오는 표는 Work Rate를 `운동량`이라 부르는 **옛 벌**이었다.
+    /// 현행은 `수비 위치 선정`이고 백과 설명문에도 그렇게 쓴다.
+    ///
+    /// **`Rushing Out`은 게임이 한글 이름을 두 개 쓴다** — 능력치 표는 `패스 차단`,
+    /// 백과 설명은 `돌진`. 둘 다 현행 벌이다(같은 블록의 Work Rate가 `활동량`).
+    /// 우리는 백과 쪽을 쓴다. 고치기 전에 화면으로 어느 쪽이 맞는지 볼 것.
     public var koreanName: String {
         switch self {
         case .crossing: "크로스";             case .dribbling: "드리블"
@@ -73,7 +83,7 @@ public enum Attribute: Int, CaseIterable, Sendable {
         case .communication: "수비 조율";     case .kicking: "골킥"
         case .throwing: "공 던지기";          case .anticipation: "예측력"
         case .decisions: "판단력";            case .oneOnOnes: "일대일 방어"
-        case .positioning: "위치 선정";       case .reflexes: "반사 신경"
+        case .positioning: "수비 위치 선정";  case .reflexes: "반사 신경"
         case .firstTouch: "퍼스트 터치";      case .technique: "개인기"
         case .flair: "천재성";                case .corners: "코너킥"
         case .teamwork: "팀워크";             case .workRate: "활동량"
@@ -160,7 +170,7 @@ public enum Personality: Int, CaseIterable, Sendable {
     public var koreanName: String {
         switch self {
         case .adaptability: "적응력";        case .ambition: "포부"
-        case .loyalty: "의리";               case .pressure: "압박감"
+        case .loyalty: "의리";               case .pressure: "압박감 대처"
         case .professionalism: "프로 의식";  case .sportsmanship: "스포츠맨십"
         case .temperament: "참을성";         case .controversy: "논쟁성"
         }
