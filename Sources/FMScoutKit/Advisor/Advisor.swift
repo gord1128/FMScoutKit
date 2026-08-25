@@ -15,7 +15,9 @@ public struct QuestionIntent: Sendable, Equatable, Codable {
         case squadOrPosition
         /// 등록 규정·인원·비EU 쿼터
         case registration
-        /// 경기 평점·출전 기록·이적 예산처럼 이 앱에 없는 데이터
+        /// 이 앱이 못 읽는 데이터. **목록은 시간이 지나면서 줄어든다** —
+        /// 경기 평점·출전 기록·이적 예산은 한때 여기였지만 지금은 앱이 읽는다.
+        /// 남은 것은 스카우트 진행률, 경기 중 이벤트(패스맵), 다른 구단의 계획 같은 것이다.
         case unsupported
         /// 축구와 무관한 질문
         case other

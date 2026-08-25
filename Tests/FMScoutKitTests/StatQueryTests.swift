@@ -1,0 +1,68 @@
+import Foundation
+import Testing
+@testable import FMScoutKit
+
+@Suite("질문에서 지표 뽑기")
+struct StatQueryTests {
+
+    @Test("사람들이 쓰는 말로 지표를 찾는다")
+    func everydayWords() {
+        #expect(StatQuery.columns(in: "압박 많이 하는 수미 있어?").map(\.id) == ["press"])
+        #expect(StatQuery.columns(in: "어시 많은 윙어").map(\.id) == ["assists"])
+        #expect(StatQuery.columns(in: "제공권 좋은 센터백").map(\.id) == ["head"])
+        #expect(StatQuery.columns(in: "활동량 많은 선수").map(\.id) == ["dist"])
+    }
+
+    @Test("긴 말이 짧은 말을 이긴다")
+    func longestWins() {
+        // 「기대 득점」이 「득점」으로 새면 완전히 다른 질문이 된다.
+        #expect(StatQuery.columns(in: "기대 득점 대비 골이 적은 선수").first?.id == "xg")
+        #expect(StatQuery.columns(in: "xG 높은 스트라이커").map(\.id) == ["xg"])
+        #expect(StatQuery.columns(in: "패스 성공률 좋은 수비수").first?.id == "passacc")
+        #expect(StatQuery.columns(in: "태클 성공률").first?.id == "tackleacc")
+    }
+
+    @Test("먼저 말한 것이 앞에 온다")
+    func askedOrder() {
+        // 두 지표를 대면 물어본 순서가 곧 무게다.
+        let two = StatQuery.columns(in: "골보다 도움이 많은 선수").map(\.id)
+        #expect(two.first == "goals")
+        #expect(two.contains("assists"))
+    }
+
+    @Test("지표를 안 대도 성적을 묻는 말이 있다")
+    func formWithoutNames() {
+        #expect(StatQuery.asksAboutForm("요즘 잘하는 선수 누구야?"))
+        #expect(StatQuery.asksAboutForm("폼 좋은 미드필더"))
+        // 능력치를 묻는 질문은 성적 질문이 아니다.
+        #expect(!StatQuery.asksAboutForm("왼쪽 수비 누구 데려오면 돼?"))
+    }
+
+    @Test("지표가 없는 질문에서는 아무것도 뽑지 않는다")
+    func nothingToFind() {
+        #expect(StatQuery.columns(in: "계약 1년 남은 선수 있어?").isEmpty)
+        #expect(StatQuery.columns(in: "비EU 자리 남아 있어?").isEmpty)
+    }
+}
+
+/// 실제 세이브로 컨텍스트를 만들어 본다. 덤프가 없으면 조용히 넘어간다.
+@Suite("질문에서 지표 뽑기 — 실제 자료")
+struct StatQueryLiveTests {
+    nonisolated(unsafe) static let snap: Snapshot? = {
+        let u = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/FMScoutKit/probe/fmdump.json")
+        return FileManager.default.fileExists(atPath: u.path) ? try? DumpLoader.load(from: u) : nil
+    }()
+
+    @Test("성적을 물으면 컨텍스트에 상위가 실린다",
+          .enabled(if: StatQueryLiveTests.snap != nil))
+    func formGoesIntoContext() throws {
+        let s = try #require(Self.snap)
+        let block = AdvisorContext.form(snapshot: s,
+                                        question: "압박 많이 하는 수비형 미드필더 있어?",
+                                        positions: PositionQuery.positions(in: "수비형 미드필더"))
+        print(block)
+        #expect(block.contains("압박"))
+        #expect(block.contains("백분위"))
+    }
+}

@@ -92,7 +92,11 @@ public struct GeminiAdvisor: Advisor {
         - 선수 이름이 하나라도 나오면 aboutPlayers. 평가든 매각이든 재계약이든 영입이든 같다.
         - 이름 없이 포지션이나 스쿼드를 물으면 squadOrPosition.
         - 등록 인원·비EU 쿼터는 registration.
-        - 경기 평점, 출전 기록, 이적 예산, 스카우트 진행률은 이 앱에 없는 데이터다 → unsupported.
+        - 경기 평점·골·도움·기대 득점·압박·스프린트 같은 **시즌 기록은 이 앱이 읽는다.**
+          컨텍스트에 실려 있으면 그것으로 답하고, 안 실려 있으면 자리·지표를 좁혀 다시
+          물어보라고 말한다. unsupported 가 아니다.
+        - 구단 재정(이적 예산·주급 예산·잔고)도 이 앱이 읽는다 → unsupported 가 아니다.
+        - 스카우트 진행률, 패스맵 같은 경기 중 이벤트, 다른 구단의 속마음은 없다 → unsupported.
         - 축구와 무관하면 other.
 
         이름은 질문에 나온 표기를 그대로 옮긴다. 성을 덧붙이거나 고치지 않는다.
@@ -174,7 +178,8 @@ public struct GeminiAdvisor: Advisor {
         - 선수 이름이 하나라도 나오면 aboutPlayers. 평가든 매각이든 재계약이든 영입이든 같다.
         - 이름 없이 포지션이나 스쿼드를 물으면 squadOrPosition.
         - 등록 인원·비EU 쿼터는 registration.
-        - unsupported는 **경기 기록·평점·출전 수·이적 예산·스카우트 진행률**을 물었을 때만이다.
+        - unsupported는 **스카우트 진행률·경기 중 이벤트(패스맵)·다른 구단의 계획**처럼
+          이 앱이 정말로 못 읽는 것을 물었을 때만이다. 시즌 기록과 재정은 읽는다.
         - 축구와 무관하면 other.
 
         **중요**: 스쿼드 상태에 답이 없다는 이유로 unsupported를 쓰지 마라.

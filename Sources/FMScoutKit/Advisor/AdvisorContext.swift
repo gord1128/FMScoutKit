@@ -24,6 +24,11 @@ public enum AdvisorContext {
         // 아는 이름만 되풀이했다. 자리를 안 물으면 우리가 약한 자리를 대신 뒤진다 —
         // 그게 물어본 사람이 알고 싶었던 것이다.
         let asked = PositionQuery.positions(in: question)
+
+        // **해낸 것**을 물으면 성적을 싣는다. 능력치(할 수 있는 것)만 실어 두면
+        // 「압박 많이 하는 수미」 같은 질문에 답할 재료가 없다.
+        text += Self.form(snapshot: snapshot, question: question, positions: asked)
+
         let positions = asked.isEmpty
             ? SquadAnalysis(snapshot: snapshot, scope: plan.scope, tactic: tactic)
                 .concerns.prefix(2).map(\.position)
@@ -104,6 +109,46 @@ public enum AdvisorContext {
             : "[질문한 포지션을 데이터베이스 전체에서 찾은 결과]"
         text += "\n\n" + heading + "\n" + blocks.joined(separator: "\n")
         return text
+    }
+
+    /// 질문이 성적을 묻고 있으면 그 지표의 상위를 실어 준다.
+    ///
+    /// **원값이 아니라 백분위를 함께 낸다.** 리그를 가로질러 원값을 견줄 수 없어서다 —
+    /// 90분당 패스 시도가 약한 리그 20.2회, 강한 리그 44.6회로 2.2배 차이 난다.
+    /// 모델이 그 사실을 모른 채 원값만 보면 약한 리그 선수를 상위로 말하게 된다.
+    static func form(snapshot: Snapshot, question: String,
+                     positions: [Position]) -> String {
+        var columns = StatQuery.columns(in: question)
+        if columns.isEmpty, StatQuery.asksAboutForm(question) {
+            // 지표를 안 댔지만 「요즘 잘하는」을 물었다. 평점이 그 질문의 기본 축이다.
+            columns = [.averageRating]
+        }
+        guard !columns.isEmpty else { return "" }
+
+        // 스탯 화면과 **같은 조건**으로 뒤진다. 화면에서 본 순서와 조언자가 말하는 순서가
+        // 어긋나면 둘 다 못 믿게 된다.
+        var query = PlayerQuery()
+        query.minMinutes = 450
+        query.excludeOwnClub = false
+        query.mainPositionOnly = true
+        query.leagues = [snapshot.me.league]
+        if !positions.isEmpty { query.positions = Set(positions.prefix(4)) }
+
+        var blocks = [String]()
+        for column in columns.prefix(2) {
+            let rows = snapshot.statRows(query, column: column, basis: .per90).prefix(6)
+            guard !rows.isEmpty else { continue }
+            let lines = rows.map { r -> String in
+                let value = column.text(r.value, basis: .per90)
+                let pct = r.percentile.map { " · 리그 \(Int($0.rounded())) 백분위" } ?? ""
+                let mine = r.player.club == snapshot.me.club ? " (우리)" : ""
+                return "  \(r.player.displayName)\(mine) — \(value)\(pct)"
+            }
+            blocks.append("\(column.koreanName) 상위(90분당 · \(snapshot.me.league) · "
+                + "450분 이상):\n" + lines.joined(separator: "\n"))
+        }
+        guard !blocks.isEmpty else { return "" }
+        return "\n\n" + blocks.joined(separator: "\n\n")
     }
 
     /// 후보 한 명을 한 줄로. 이적 계획 화면이 말하는 것과 같은 사실을 같은 순서로 적는다 —
