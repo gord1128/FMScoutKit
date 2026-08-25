@@ -33,6 +33,23 @@ public enum StatQuery {
         return formTerms.contains { t.contains(fold($0)) }
     }
 
+    /// 이 질문이 **두 지표가 어긋나는 선수**를 묻고 있는가.
+    ///
+    /// 「기대 득점은 높은데 골이 없는」 — 한 지표로 줄을 세워서는 안 나오는 질문이다.
+    /// 산점도가 화면에서 하는 일이고, 엔진에 이미 있는 계산이다.
+    ///
+    /// 「~는데」처럼 흔한 어미는 넣지 않는다. 「압박 많이 하는데 누구 있어?」 같은 문장이
+    /// 전부 걸려서, 어긋남을 묻지 않은 질문에도 표가 하나 더 붙는다.
+    public static func asksAboutGap(_ text: String) -> Bool {
+        let t = fold(text)
+        return gapTerms.contains { t.contains(fold($0)) }
+    }
+
+    private static let gapTerms = [
+        "대비", "비해", "보다", "치고", "반면", "어긋", "차이",
+        "높은데", "많은데", "적은데", "낮은데", "좋은데",
+    ]
+
     private static func fold(_ s: String) -> String {
         s.replacingOccurrences(of: " ", with: "").lowercased()
     }

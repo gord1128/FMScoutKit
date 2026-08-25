@@ -38,6 +38,16 @@ struct StatQueryTests {
         #expect(!StatQuery.asksAboutForm("왼쪽 수비 누구 데려오면 돼?"))
     }
 
+    @Test("어긋남을 묻는 말을 가려낸다")
+    func gapWords() {
+        #expect(StatQuery.asksAboutGap("기대 득점 대비 골이 적은 선수"))
+        #expect(StatQuery.asksAboutGap("xG는 높은데 골이 없는 스트라이커"))
+        #expect(StatQuery.asksAboutGap("압박에 비해 태클이 적은"))
+        // 흔한 어미까지 넣으면 어긋남을 안 묻는 질문에도 표가 붙는다.
+        #expect(!StatQuery.asksAboutGap("압박 많이 하는 수미 있어?"))
+        #expect(!StatQuery.asksAboutGap("골 많은 스트라이커"))
+    }
+
     @Test("지표가 없는 질문에서는 아무것도 뽑지 않는다")
     func nothingToFind() {
         #expect(StatQuery.columns(in: "계약 1년 남은 선수 있어?").isEmpty)
@@ -64,5 +74,26 @@ struct StatQueryLiveTests {
         print(block)
         #expect(block.contains("압박"))
         #expect(block.contains("백분위"))
+    }
+
+    @Test("두 지표가 어긋나는 선수를 찾아 싣는다",
+          .enabled(if: StatQueryLiveTests.snap != nil))
+    func divergenceGoesIntoContext() throws {
+        let s = try #require(Self.snap)
+        let q = "기대 득점은 높은데 골이 없는 스트라이커"
+        let block = AdvisorContext.divergence(snapshot: s, question: q,
+                                              positions: PositionQuery.positions(in: q))
+        print(block)
+        #expect(block.contains("기대 득점"))
+        #expect(block.contains("반대쪽"))
+    }
+
+    @Test("어긋남을 안 물으면 그 표는 안 붙는다",
+          .enabled(if: StatQueryLiveTests.snap != nil))
+    func noGapNoBlock() throws {
+        let s = try #require(Self.snap)
+        let block = AdvisorContext.divergence(snapshot: s, question: "골 많은 스트라이커",
+                                              positions: [.st])
+        #expect(block.isEmpty)
     }
 }

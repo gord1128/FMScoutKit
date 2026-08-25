@@ -28,6 +28,7 @@ public enum AdvisorContext {
         // **해낸 것**을 물으면 성적을 싣는다. 능력치(할 수 있는 것)만 실어 두면
         // 「압박 많이 하는 수미」 같은 질문에 답할 재료가 없다.
         text += Self.form(snapshot: snapshot, question: question, positions: asked)
+        text += Self.divergence(snapshot: snapshot, question: question, positions: asked)
 
         let positions = asked.isEmpty
             ? SquadAnalysis(snapshot: snapshot, scope: plan.scope, tactic: tactic)
@@ -149,6 +150,61 @@ public enum AdvisorContext {
         }
         guard !blocks.isEmpty else { return "" }
         return "\n\n" + blocks.joined(separator: "\n\n")
+    }
+
+    /// **두 지표가 어긋나는 선수.** 산점도가 화면에서 하는 일이다.
+    ///
+    /// 한 지표로 줄을 세워서는 「기대 득점은 높은데 골이 없는 선수」가 안 나온다. 둘 다
+    /// 상위인 사람만 위에 오기 때문이다. 찾는 것은 **두 값의 벌어짐**이다.
+    ///
+    /// **원값끼리는 뺄 수 없다.** 기대 득점 5.04와 골 12는 단위가 다르다. 자기 리그 안에서의
+    /// 백분위로 옮긴 뒤에야 「하나는 상위 90인데 다른 하나는 하위 20」이라고 말할 수 있다.
+    static func divergence(snapshot: Snapshot, question: String,
+                           positions: [Position]) -> String {
+        let columns = StatQuery.columns(in: question)
+        guard columns.count >= 2, StatQuery.asksAboutGap(question) else { return "" }
+        let (a, b) = (columns[0], columns[1])
+
+        var query = PlayerQuery()
+        query.minMinutes = 450
+        query.excludeOwnClub = false
+        query.mainPositionOnly = true
+        query.leagues = [snapshot.me.league]
+        if !positions.isEmpty { query.positions = Set(positions.prefix(4)) }
+
+        let rowsA = snapshot.statRows(query, column: a, basis: .per90)
+        let rowsB = snapshot.statRows(query, column: b, basis: .per90)
+        var byPlayer = [Player.ID: (row: StatTable.Row, pct: Double)]()
+        for r in rowsB { if let p = r.percentile { byPlayer[r.player.id] = (r, p) } }
+
+        struct Gap { let a: StatTable.Row; let b: StatTable.Row; let value: Double }
+        var gaps = [Gap]()
+        for r in rowsA {
+            guard let pa = r.percentile, let other = byPlayer[r.player.id] else { continue }
+            gaps.append(Gap(a: r, b: other.row, value: pa - other.pct))
+        }
+        guard gaps.count >= 4 else { return "" }
+        gaps.sort { $0.value > $1.value }
+
+        func lines(_ items: [Gap]) -> String {
+            items.map { g in
+                let mine = g.a.player.club == snapshot.me.club ? " (우리)" : ""
+                return "  \(g.a.player.displayName)\(mine) — "
+                    + "\(a.koreanName) \(a.text(g.a.value, basis: .per90))"
+                    + "(리그 \(Int((g.a.percentile ?? 0).rounded()))) · "
+                    + "\(b.koreanName) \(b.text(g.b.value, basis: .per90))"
+                    + "(리그 \(Int((g.b.percentile ?? 0).rounded())))"
+            }.joined(separator: "\n")
+        }
+
+        return "\n\n\(a.koreanName)\(a.koreanName.topicParticle) 높은데 "
+            + "\(b.koreanName)\(b.koreanName.subjectParticle) 낮은 쪽"
+            + "(90분당 · \(snapshot.me.league) · 백분위 차이 순):\n"
+            + lines(Array(gaps.prefix(4)))
+            + "\n\n반대쪽 — \(b.koreanName)\(b.koreanName.topicParticle) 높은데 "
+            + "\(a.koreanName)\(a.koreanName.subjectParticle) 낮은:\n"
+            // 뒤에서 넷을 떼어 **거꾸로** 읽는다. 가장 크게 어긋난 것이 먼저 와야 한다.
+            + lines(gaps.suffix(4).reversed())
     }
 
     /// 후보 한 명을 한 줄로. 이적 계획 화면이 말하는 것과 같은 사실을 같은 순서로 적는다 —
