@@ -164,12 +164,15 @@ struct DumpLoaderTests {
         }
     }
 
-    /// 반대쪽도 지킨다 — `my` 블록만 보는 덤프는 선수 목록이 비어 있는 것이 정상이다.
-    @Test("선수 목록 자체가 비어 있는 것은 실패가 아니다")
-    func anEmptyListIsFine() throws {
+    /// **선수 0명도 실패다.** 처음에는 「`my` 블록만 보는 덤프라 정상」이라고 두었는데,
+    /// 그 근거가 시험 픽스처였다. 프로브 쪽(`Probe.cs` 의 `CmdDump`)을 읽어 보니 선수
+    /// 벡터가 비면 **파일을 아예 쓰지 않고 돌아간다** — 그러니 실제로 쓰인 덤프에 선수가
+    /// 0명이면 벡터를 잘못 짚은 것이고, 통과시키면 화면이 「연결됨」인 채로 텅 빈다.
+    @Test("선수 목록이 비어 있어도 실패다")
+    func anEmptyListIsAlsoAFailure() {
         let data = #"{"my":{"manager":"보스","club":"Juventus","league":"L","team":1},"players":[]}"#
             .data(using: .utf8)!
-        #expect(try DumpLoader.load(data: data).players.isEmpty)
+        #expect(throws: DumpError.self) { try DumpLoader.load(data: data) }
     }
 }
 

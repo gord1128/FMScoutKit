@@ -35,7 +35,9 @@ public struct ProbeBridge: Sendable {
     public enum Failure: Error, LocalizedError, CustomStringConvertible {
         case gameNotRunning
         case noResponse(seconds: Int)
-        case dumpUnchanged
+        /// 프로브는 돌았는데 덤프가 새로 안 써졌다. `probeSaid` 는 **프로브가 로그에 적은
+        /// 그 명령의 출력**이다 — 없으면 못 읽은 것이다.
+        case dumpUnchanged(probeSaid: String?)
         /// 요청을 파일로 남기지 못했다. 프로브는 아무것도 못 봤으므로 기다릴 것도 없다.
         case commandNotPlaced(URL)
 
@@ -47,8 +49,18 @@ public struct ProbeBridge: Sendable {
                 "FM26이 꺼져 있음. 게임 켜고 세이브 불러온 뒤 다시 누르기."
             case .noResponse(let s):
                 "FMProbe가 \(s)초 동안 응답 없음. FM26 껐다 켜고 다시 누르기."
-            case .dumpUnchanged:
-                "FMProbe는 응답했지만 데이터가 갱신되지 않음. FM26 껐다 켜고 다시 누르기."
+            // **프로브가 뭐라고 했는지 그대로 옮긴다.** 예전에는 무조건 「FM26 껐다 켜고
+            // 다시 누르기」였다. 그런데 이 실패의 가장 흔한 원인은 선수 목록의 주소가
+            // 이 앱이 아는 것과 다른 것이고(게임 빌드가 다르면 그렇다), 그때 게임을 껐다
+            // 켜는 것은 아무 소용이 없다. 정작 프로브는 로그에 「빈 벡터」라고 적어 두는데
+            // 앱이 그걸 안 읽고 있었다.
+            case .dumpUnchanged(let said):
+                if let said {
+                    "FMProbe가 데이터를 쓰지 않음 — \(said)\n"
+                        + "게임 버전이 이 앱이 아는 것과 다르면 이렇게 됨."
+                } else {
+                    "FMProbe는 응답했지만 데이터가 갱신되지 않음. FM26 껐다 켜고 다시 누르기."
+                }
             // **프로브를 탓하지 않는다.** 요청이 아예 안 나갔으므로 게임을 껐다 켜는 것은
             // 아무 소용이 없다. 막힌 것은 이쪽 폴더다.
             case .commandNotPlaced(let u):
@@ -86,7 +98,9 @@ public struct ProbeBridge: Sendable {
                   log.contains("done. total") else { continue }
             // 덤프 쓰기가 로그 flush보다 늦을 수 있어 한 박자 둔다.
             try await Task.sleep(for: .milliseconds(600))
-            guard modified(dumpURL) != before else { throw Failure.dumpUnchanged }
+            guard modified(dumpURL) != before else {
+                throw Failure.dumpUnchanged(probeSaid: ProbeBridge.probeSaid(inLog: log))
+            }
             return dumpURL
         }
         throw Failure.noResponse(seconds: Int(timeout.components.seconds))
@@ -128,6 +142,31 @@ public struct ProbeBridge: Sendable {
             try? FileManager.default.removeItem(at: temp)
             throw Failure.commandNotPlaced(commandURL)
         }
+    }
+
+    /// 프로브 로그에서 **마지막 명령의 출력**만 뽑는다.
+    ///
+    /// 로그는 명령마다 `$ dump …` 로 시작해 출력이 이어지고 `  (N ms)` 로 끝난다.
+    /// 실패했을 때 거기 한 줄이 적힌다 — 주소가 틀리면 「빈 벡터」, 예외면 「ERR …」.
+    /// 그 한 줄이 사용자에게 무엇이 잘못됐는지 말해 주는 유일한 것이다.
+    ///
+    /// **두 줄까지만 가져온다.** 성공한 덤프의 출력은 서른 줄이 넘고, 그것을 화면에
+    /// 쏟으면 사용자가 할 수 있는 일이 없다.
+    static func probeSaid(inLog log: String) -> String? {
+        let lines = log.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard let start = lines.lastIndex(where: { $0.hasPrefix("$ ") }) else { return nil }
+        var out: [String] = []
+        for line in lines[(start + 1)...] {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { continue }
+            // `  (123 ms)` 는 소요 시간이지 할 말이 아니다.
+            if t.hasPrefix("("), t.hasSuffix("ms)") { break }
+            if t.hasPrefix("done. total") { break }
+            out.append(t)
+            if out.count == 2 { break }
+        }
+        let joined = out.joined(separator: " · ")
+        return joined.isEmpty ? nil : String(joined.prefix(200))
     }
 
     private func modified(_ url: URL) -> Date? {

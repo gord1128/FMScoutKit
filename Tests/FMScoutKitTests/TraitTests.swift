@@ -92,9 +92,16 @@ struct ClubFacilitiesTests {
         """
         {"my":{"manager":"보스","club":"Newcastle","league":"EPL","team":514,\
         "date":\(2027 << 16 | 258),"balance":0,"transferBudget":0,"wageBudget":0\(extras)},
-        "players":[]}
+        "players":[\(Self.minimalPlayer)]}
         """.data(using: .utf8)!
     }
+
+    /// **선수 0명짜리 덤프는 이제 실패다.** 프로브가 벡터를 잘못 짚으면 그 모양이 되는데,
+    /// 예전에는 통과시켜서 화면이 「연결됨」인 채로 텅 비었다. 이 시험이 보는 것은 `my`
+    /// 블록이라 선수는 관문을 넘을 최소치면 된다.
+    private static let minimalPlayer = """
+    {"uid":1,"first":"한","last":"명","common":"","nat":"잉글랜드","ca":100,"pa":120,"h":180,"cond":9000,"rep":1,"wrep":1,"hrep":1,"gv":1,"xv":1,"dob":131072100,"fem":0,"club":"J","code":"J","lg":"L","clubrep":1,"wage":1,"exp":0,"sq":1,"cflag":0,"team":1,"at":[50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50],"po":[20,20,20,20,20,20,20,20,20,20,20,20,20,20,20],"pers":[10,10,10,10,10,10,10,10]}
+    """
 
     @Test("시설과 관중을 읽는다")
     func readsFacilities() throws {

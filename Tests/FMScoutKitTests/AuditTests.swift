@@ -319,6 +319,50 @@ struct ProbeRequestTests {
         }
     }
 
+    /// 덤프가 안 써졌을 때 **프로브가 뭐라고 했는지 옮겨야** 한다.
+    ///
+    /// 예전에는 무조건 「FM26 껐다 켜고 다시 누르기」였다. 그런데 이 실패의 가장 흔한
+    /// 원인은 선수 목록의 주소가 이 앱이 아는 것과 다른 것이고(게임 빌드가 다르면 그렇다),
+    /// 그때 게임을 껐다 켜는 것은 아무 소용이 없다 — 사용자를 헛수고시킨다.
+    @Test("프로브가 로그에 남긴 말을 그대로 옮긴다")
+    func theProbesOwnWordsAreCarried() {
+        let log = """
+        FMProbe REPL v1.41.0   11:19:14
+
+        $ dump 0x5548828
+          빈 벡터
+          (3 ms)
+
+        done. total 3 ms
+        """
+        #expect(ProbeBridge.probeSaid(inLog: log) == "빈 벡터")
+
+        // 예외로 끝난 경우도 같은 자리에 적힌다.
+        let err = "$ dump 0x1\n  ERR Object reference not set\n  (1 ms)\n"
+        #expect(ProbeBridge.probeSaid(inLog: err) == "ERR Object reference not set")
+
+        // **두 줄까지만.** 성공한 덤프의 출력은 서른 줄이 넘고, 화면에 쏟아 봐야
+        // 사용자가 할 수 있는 일이 없다.
+        let long = "$ dump 0x1\n" + (1...30).map { "  줄 \($0)" }.joined(separator: "\n")
+        #expect(ProbeBridge.probeSaid(inLog: long) == "줄 1 · 줄 2")
+
+        // 명령이 아예 없으면 할 말이 없다.
+        #expect(ProbeBridge.probeSaid(inLog: "done. total 1 ms") == nil)
+        #expect(ProbeBridge.probeSaid(inLog: "$ dump 0x1\n  (1 ms)") == nil)
+    }
+
+    /// 문구가 프로브를 탓하지 말고 **원인을 가리켜야** 한다.
+    @Test("빈 벡터일 때 게임을 껐다 켜라고 하지 않는다")
+    func theMessagePointsAtTheRealCause() {
+        let said = ProbeBridge.Failure.dumpUnchanged(probeSaid: "빈 벡터")
+        #expect(said.description.contains("빈 벡터"))
+        #expect(said.description.contains("게임 버전"))
+        #expect(!said.description.contains("FM26 껐다 켜고"))
+        // 프로브가 아무 말도 안 남겼으면 옛 문구가 여전히 최선이다.
+        #expect(ProbeBridge.Failure.dumpUnchanged(probeSaid: nil)
+            .description.contains("FM26 껐다 켜고"))
+    }
+
     /// 기다리는 동안 취소되면 **밖으로 나가야 한다.**
     ///
     /// 잠드는 것을 `try?` 로 삼키던 시절에는 취소된 뒤에도 루프가 쉬지 않고 돌며 남은

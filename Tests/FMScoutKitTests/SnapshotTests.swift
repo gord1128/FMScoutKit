@@ -240,10 +240,16 @@ struct SnapshotUpgradeTests {
         return Data("""
         {
         "my":{"manager":"나","club":"Juventus","league":"세리에 A","team":881,"date":132723393\(money)},
-        "players":[]
+        "players":[\(Self.minimalPlayer)]
         }
         """.utf8)
     }
+
+    /// 이 시험이 보는 것은 `my` 블록의 재정이다. 선수는 관문을 넘을 최소치면 된다 —
+    /// 선수 0명짜리 덤프는 이제 실패이기 때문이다.
+    private static let minimalPlayer = """
+    {"uid":1,"first":"한","last":"명","common":"","nat":"잉글랜드","ca":100,"pa":120,"h":180,"cond":9000,"rep":1,"wrep":1,"hrep":1,"gv":1,"xv":1,"dob":131072100,"fem":0,"club":"J","code":"J","lg":"L","clubrep":1,"wage":1,"exp":0,"sq":1,"cflag":0,"team":1,"at":[50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50],"po":[20,20,20,20,20,20,20,20,20,20,20,20,20,20,20],"pers":[10,10,10,10,10,10,10,10]}
+    """
 
     @Test("재정이 붙은 덤프는 같은 날짜의 얇은 보관본을 대체한다")
     func aRicherDumpReplacesTheDayAlreadyHeld() throws {

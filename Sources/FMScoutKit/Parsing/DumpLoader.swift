@@ -275,15 +275,19 @@ public enum DumpLoader {
         // 프로브가 능력치를 하나 늘리면 11만 명이 통째로 걸러지는데 `load` 는 성공하고,
         // 화면은 「연결됨」인 채로 전부 비어 있었다 — 원인을 찾을 실마리가 아무 데도 없다.
         //
-        // 목록 자체가 비어 있는 것은 두지 않는다. `my` 블록만 보는 덤프가 그 모양이고,
-        // 그건 형식이 깨진 것이 아니다. 문제는 **선수가 있는데 하나도 못 읽는** 경우다.
+        // **선수 0명은 언제나 고장이다.** 처음에는 「목록 자체가 비어 있는 것은 `my` 블록만
+        // 보는 덤프라 정상」이라고 두었는데, 그 근거가 시험 픽스처였다. 프로브 쪽을 읽어 보니
+        // (`Probe.cs` 의 `CmdDump`) 선수 벡터가 비면 **파일을 아예 쓰지 않고 돌아간다.**
+        // 그러니 실제로 쓰인 덤프에 선수가 0명이면 벡터를 잘못 짚었거나 전부 걸러진 것이다.
         let players = raw.players.compactMap(Player.init(raw:))
-        if players.isEmpty, let first = raw.players.first {
-            throw DumpError.malformed([
-                "선수 \(raw.players.count)명을 하나도 읽지 못함.",
-                first.widthMismatch ?? "칸 수는 맞는데 읽히지 않음.",
-                "설정에서 FMProbe 갱신하기.",
-            ].joined(separator: " "))
+        if players.isEmpty {
+            throw DumpError.malformed(raw.players.isEmpty
+                ? "덤프에 선수가 없음. 게임 버전이 이 앱이 아는 것과 다르면 이렇게 됨."
+                : [
+                    "선수 \(raw.players.count)명을 하나도 읽지 못함.",
+                    raw.players[0].widthMismatch ?? "칸 수는 맞는데 읽히지 않음.",
+                    "설정에서 FMProbe 갱신하기.",
+                  ].joined(separator: " "))
         }
         return Snapshot(
             me: ManagedTeam(manager: raw.my.manager, club: raw.my.club,
