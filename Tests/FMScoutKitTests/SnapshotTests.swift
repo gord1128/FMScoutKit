@@ -45,6 +45,44 @@ struct SnapshotStoreTests {
         #expect(try SnapshotStore.inGameDate(ofDumpData: noDate) == nil)
     }
 
+    /// **`my` 블록이 커져도 날짜를 찾아야 한다.**
+    ///
+    /// 예전에는 앞 4096바이트만 봤다. 이 블록은 프로브가 필드를 늘릴 때마다 자라 왔고
+    /// (처음 다섯 개 → 지금 열다섯 개), 넘는 날 `inGameDate` 가 조용히 `nil` 을 낸다.
+    /// 그러면 그 인게임 날짜는 **보관되지 않는다** — 다시 읽을 수 없는 날이 그렇게 사라진다.
+    @Test("my 블록이 창보다 커도 날짜를 찾는다")
+    func aBigHeaderStillYieldsTheDate() throws {
+        // 앞쪽 창(8192)을 확실히 넘긴다. 모르는 열쇠는 `RawDump` 가 그냥 지나친다.
+        let padding = String(repeating: "가", count: 9000)
+        let data = Data("""
+        {"my":{"manager":"보스","club":"J","league":"L","team":1,"메모":"\(padding)",\
+        "date":\(UInt32(2025 << 16 | 193))},
+        "players":[]}
+        """.utf8)
+        #expect(try SnapshotStore.inGameDate(ofDumpData: data) == day(2025, 193))
+
+        let store = tempStore()
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        let file = store.directory.appendingPathComponent("dump.json")
+        try data.write(to: file)
+        guard case .archived = try store.archive(dumpAt: file) else {
+            Issue.record("머리가 크다고 보관을 포기했다"); return
+        }
+    }
+
+    /// 경계표는 **열쇠만** 맞혀야 한다. 구단 이름이 `players` 여도 `my` 가 앞에서 잘리면 안 된다.
+    @Test("값에 들어 있는 players 에는 걸리지 않는다")
+    func aClubNamedPlayersDoesNotCutTheHeader() throws {
+        let data = Data("""
+        {"my":{"manager":"보스","club":"players","league":"L","team":1,\
+        "date":\(UInt32(2026 << 16 | 200)),"transferBudget":123},
+        "players":[]}
+        """.utf8)
+        #expect(try SnapshotStore.inGameDate(ofDumpData: data) == day(2026, 200))
+        #expect(SnapshotStore.hasFinances(inDumpData: data))
+    }
+
     /// 스냅샷은 실제 시각이 아니라 **인게임 날짜**로 묶인다. 같은 날 두 번 읽어도
     /// 같은 스쿼드이므로 하나만 남아야 하고, 그래야 보관함이 무한정 커지지 않는다.
     @Test("같은 인게임 날짜는 한 벌만 두고, 새로 읽은 것으로 갈아끼운다")

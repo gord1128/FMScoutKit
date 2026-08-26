@@ -176,23 +176,44 @@ public struct SnapshotStore: Sendable {
             && !SnapshotStore.hasFinances(inDumpData: raw)
     }
 
+    /// 덤프의 `my` 블록만. 선수 목록이 시작되기 전까지다.
+    ///
+    /// **창을 바이트 수로 못 박지 않는다.** 예전에는 앞 4096바이트였다. 지금 이 블록은
+    /// 390바이트라 열 배 여유가 있지만, 프로브가 필드를 늘릴 때마다 자라 왔다(처음엔 다섯
+    /// 개, 지금은 열다섯 개). 넘는 날 이 함수는 조용히 `nil` 을 내고, 그 뜻은 **그 인게임
+    /// 날짜가 보관되지 않는다**는 것이다 — 다시 읽을 수 없는 날이 그렇게 사라진다.
+    /// 그래서 앞쪽에서 못 찾으면 전체를 한 번 더 훑는다. 흔한 길이 아니라 값도 그때만 든다.
+    ///
+    /// **자르는 자리가 한글 한가운데일 수 있다.** UTF-8이 실패하면 Latin-1로 읽는다 —
+    /// 어떤 바이트든 받아 주고, 우리가 찾는 것(ASCII 열쇠와 숫자)은 그대로 남는다.
+    ///
+    /// 경계표는 `"players":` 다. 콜론까지 넣는 이유는 **값이 아니라 열쇠만 맞히기** 위해서다 —
+    /// 콜론이 없으면 `"club":"players"` 같은 값에도 걸려 `my` 가 앞에서 잘린다.
+    static func header(ofDumpData data: Data) -> String {
+        func text(_ d: Data) -> String {
+            String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) ?? ""
+        }
+        let marker = Data("\"players\":".utf8)
+        let window = Data(data.prefix(8192))
+        if let r = window.range(of: marker) { return text(window.prefix(upTo: r.lowerBound)) }
+        guard let r = data.range(of: marker) else { return text(window) }
+        return text(Data(data.prefix(upTo: r.lowerBound)))
+    }
+
     /// Whether a dump's `my` block carries the club's money. Peeks the head rather than decoding.
     static func hasFinances(inDumpData data: Data) -> Bool {
-        let head = data.prefix(4096)
-        guard let text = String(data: head, encoding: .utf8)
-                ?? String(data: head, encoding: .isoLatin1) else { return false }
-        return text.contains("\"transferBudget\":")
+        header(ofDumpData: data).contains("\"transferBudget\":")
     }
 
     /// Pull just the in-game date out of a dump without decoding sixty-eight thousand players.
     ///
-    /// The date sits in the `my` object at the head of the file, so a bounded prefix is enough —
-    /// parsing the whole document to read one integer would cost seconds per launch.
+    /// 날짜는 `my` 안에 있으므로 문서를 통째로 파싱할 이유가 없다 — 그러면 켤 때마다 몇 초다.
+    /// **`my` 안에서만 찾는다.** 선수 줄까지 훑으면 언젠가 선수의 어떤 칸이 `date` 라는
+    /// 이름을 얻는 날 엉뚱한 숫자를 인게임 날짜로 읽게 된다.
     static func inGameDate(ofDumpData data: Data) throws -> FMDate? {
-        let head = data.prefix(4096)
-        guard let text = String(data: head, encoding: .utf8) ?? String(data: head, encoding: .isoLatin1),
-              let range = text.range(of: "\"date\":") else { return nil }
-        let digits = text[range.upperBound...].prefix(while: { $0.isNumber || $0 == " " })
+        let head = header(ofDumpData: data)
+        guard let range = head.range(of: "\"date\":") else { return nil }
+        let digits = head[range.upperBound...].prefix(while: { $0.isNumber || $0 == " " })
             .trimmingCharacters(in: .whitespaces)
         guard let packed = UInt32(digits) else { return nil }
         return FMDate(packed: packed)
