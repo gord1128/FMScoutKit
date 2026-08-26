@@ -47,7 +47,7 @@ struct ProbeInstallTests {
     func restoresAnExistingBepInEx() throws {
         let b = Bench(); defer { b.clean() }
         b.put("BepInEx/core/THEIRS.dll", "THEIRS")
-        b.put("BepInEx/unity-libs/THEIRS.dll", "THEIRS")
+        b.put("BepInEx/unity-libs/THEIRS.dll", "THEIRS")   // 우리가 담지 않는 것
         b.put("BepInEx/plugins/FM26DisplayFix/x.dll", "OTHER")
         b.put("BepInEx/config/BepInEx.cfg", "USERCFG")
         b.put("dotnet_arm64/THEIRS.dylib", "THEIRS")
@@ -57,6 +57,10 @@ struct ProbeInstallTests {
         // 남의 플러그인은 설치 중에도 건드리지 않는다.
         #expect(b.has("BepInEx/plugins/FM26DisplayFix/x.dll"))
         #expect(b.install.readBackup()?.entries.contains("BepInEx/core") == true)
+        // `unity-libs` 는 BepInEx 가 스스로 내려받는 것이라 우리는 담지도 밀어내지도 않는다.
+        // 백업에 안 들어가야 하고, 자리에 그대로 있어야 한다.
+        #expect(b.install.readBackup()?.entries.contains("BepInEx/unity-libs") == false)
+        #expect(b.read("BepInEx/unity-libs/THEIRS.dll") == "THEIRS")
 
         try b.install.uninstall(game: b.game)
         #expect(b.read("BepInEx/core/THEIRS.dll") == "THEIRS")
@@ -78,6 +82,8 @@ struct ProbeInstallTests {
         // 첫 실행 때 Cpp2IL 이 만드는 것. 우리가 넣은 것이 아니라 우리 때문에 생긴 것이라
         // 백업에 없다. 그래도 걷어내야 흔적이 안 남는다.
         b.put("BepInEx/interop/big.dll", "GENERATED")
+        // BepInEx 가 스스로 내려받은 것. 우리가 넣지는 않았지만 **우리 때문에 생겼다.**
+        b.put("BepInEx/unity-libs/6000.0.52.zip", "DOWNLOADED")
 
         try b.install.uninstall(game: b.game)
         #expect(!b.has("BepInEx"))

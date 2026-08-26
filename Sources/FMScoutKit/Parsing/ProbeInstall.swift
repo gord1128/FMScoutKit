@@ -34,8 +34,8 @@ public struct ProbeInstall: Sendable {
 
     /// 통째로 갈아 끼우는 폴더들. `BepInEx/plugins/` 전체가 아니라 **우리 폴더만** 건드린다 —
     /// 남의 플러그인이 거기 있다(설치 확인 시점에 `FM26PlayerExport`·`FM26DisplayFix` 가 있었다).
-    public static let replacedFolders = ["BepInEx/core", "BepInEx/unity-libs",
-                                         "BepInEx/plugins/FMProbe", "dotnet_arm64"]
+    public static let replacedFolders = ["BepInEx/core", "BepInEx/plugins/FMProbe",
+                                         "dotnet_arm64"]
     /// 게임 폴더 바닥에 놓는 파일들.
     public static let placedFiles = ["libdoorstop.dylib", "run_bepinex_arm64.sh",
                                      "steam_appid.txt"]
@@ -44,6 +44,14 @@ public struct ProbeInstall: Sendable {
 
     /// 설치가 건드리는 것 전부.
     public static var touched: [String] { replacedFolders + placedFiles }
+
+    /// 우리가 넣은 것이 아니라 **우리 때문에 생긴** 것들. 백업에 없고, 통째로 걷어낼 때만 지운다.
+    ///
+    /// - `interop` 은 첫 실행 때 Cpp2IL 이 만든다(79MB).
+    /// - `unity-libs` 는 BepInEx 가 스스로 내려받는다(9MB). **우리는 담지 않는다** —
+    ///   Unity 의 어셈블리라 재배포 조건이 따로 있고, 게임의 Unity 판본이 바뀌면 어차피
+    ///   그 판본 것을 다시 받는다. 담아 두면 낡은 것을 들고 다니면서 위험만 진다.
+    public static let generated = ["BepInEx/interop", "BepInEx/unity-libs"]
 
     // ── 백업 ────────────────────────────────────────────────────────────────
 
@@ -138,7 +146,7 @@ public struct ProbeInstall: Sendable {
         if restoring {
             restoreBackup(game: game)
         } else {
-            for path in ProbeInstall.touched + ["BepInEx/interop"] {
+            for path in ProbeInstall.touched + ProbeInstall.generated {
                 try? fm.removeItem(at: game.appendingPathComponent(path))
             }
             let bep = game.appendingPathComponent("BepInEx")
