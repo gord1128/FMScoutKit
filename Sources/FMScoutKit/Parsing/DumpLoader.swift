@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Who the user is managing. FMProbe resolves this from the human-manager class in
 /// `staff_list` rather than the save filename, which the user is free to rename.
@@ -281,6 +282,10 @@ public enum DumpLoader {
         // 그러니 실제로 쓰인 덤프에 선수가 0명이면 벡터를 잘못 짚었거나 전부 걸러진 것이다.
         let players = raw.players.compactMap(Player.init(raw:))
         if players.isEmpty {
+            Log.snapshot.error("""
+                덤프에 쓸 수 있는 선수가 없음 — 실린 줄 \(raw.players.count, privacy: .public) · \
+                칸 \(raw.players.first?.widthMismatch ?? "맞음", privacy: .public)
+                """)
             throw DumpError.malformed(raw.players.isEmpty
                 ? "덤프에 선수가 없음. 게임 버전이 이 앱이 아는 것과 다르면 이렇게 됨."
                 : [
@@ -289,6 +294,11 @@ public enum DumpLoader {
                     "설정에서 FMProbe 갱신하기.",
                   ].joined(separator: " "))
         }
+        Log.snapshot.info("""
+            덤프 읽음 — 선수 \(players.count, privacy: .public)명 / 실린 줄 \
+            \(raw.players.count, privacy: .public) · 재정 \
+            \(raw.my.transferBudget != nil, privacy: .public)
+            """)
         return Snapshot(
             me: ManagedTeam(manager: raw.my.manager, club: raw.my.club,
                             league: raw.my.league, teamID: raw.my.team,

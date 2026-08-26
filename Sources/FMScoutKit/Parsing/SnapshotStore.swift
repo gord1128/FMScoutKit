@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Keeps every read of the save, one per in-game day, so the past can be compared with the present.
 ///
@@ -69,7 +70,10 @@ public struct SnapshotStore: Sendable {
     @discardableResult
     public func archive(dumpAt url: URL = DumpLoader.defaultURL) throws -> ArchiveResult {
         let raw = try Data(contentsOf: url)
-        guard let date = try SnapshotStore.inGameDate(ofDumpData: raw) else { return .undatable }
+        guard let date = try SnapshotStore.inGameDate(ofDumpData: raw) else {
+            Log.snapshot.error("인게임 날짜를 못 찾아 보관 못 함 — 덤프 \(raw.count, privacy: .public)바이트")
+            return .undatable
+        }
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = fileURL(for: date)
@@ -99,6 +103,10 @@ public struct SnapshotStore: Sendable {
         guard let written = ref(at: target) else {
             throw CocoaError(.fileWriteUnknown)
         }
+        Log.snapshot.info("""
+            보관함 — \(existing == nil ? "새로" : "갈아끼움", privacy: .public) \
+            \(self.key(for: date), privacy: .public) · \(written.byteCount / 1_000_000, privacy: .public)MB
+            """)
         return existing == nil ? .archived(written) : .replaced(written)
     }
 

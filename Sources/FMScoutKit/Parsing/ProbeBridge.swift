@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// 실행 중인 게임에서 **앱이 직접** 새로 읽어 온다.
 ///
@@ -84,6 +85,7 @@ public struct ProbeBridge: Sendable {
         // 그 옛 완료 표시를 이번 것으로 읽고 아직 쓰이지도 않은 덤프를 확인하러 간다.
         let logBefore = modified(logURL)
         try write("dump \(Self.playerListRVA)\n")
+        Log.probe.info("덤프 요청 보냄 — rva \(Self.playerListRVA, privacy: .public)")
 
         // **잠드는 것을 `try?` 로 삼키지 않는다.** 삼키면 취소된 뒤에도 루프가 쉬지 않고
         // 돌아, 남은 시간(최대 90초) 내내 파일을 열고 로그를 통째로 읽는다. 취소는 여기서
@@ -99,10 +101,20 @@ public struct ProbeBridge: Sendable {
             // 덤프 쓰기가 로그 flush보다 늦을 수 있어 한 박자 둔다.
             try await Task.sleep(for: .milliseconds(600))
             guard modified(dumpURL) != before else {
-                throw Failure.dumpUnchanged(probeSaid: ProbeBridge.probeSaid(inLog: log))
+                let said = ProbeBridge.probeSaid(inLog: log)
+                // **여기서 `said` 를 로그에 공개로 남겨도 되는 이유.** 프로브 로그에는 감독과
+                // 구단 이름이 든 줄(`내 팀: …`)이 있고, 그것이 진단 보고서에 섞여 나가면
+                // 사용자의 세이브 내용이 함께 나간다. 그런데 `CmdDump` 는 「빈 벡터」를
+                // **파일을 열기 전에** 찍고 돌아가며, 그 이름 줄은 파일을 연 뒤에 찍는다 —
+                // 파일이 열리면 수정 시각이 바뀌어 이 갈래 자체가 안 탄다. 그래서 이 자리의
+                // `said` 는 「빈 벡터」이거나 「ERR …」이다.
+                Log.probe.error("덤프가 안 써짐 — 프로브가 남긴 말: \(said ?? "없음", privacy: .public)")
+                throw Failure.dumpUnchanged(probeSaid: said)
             }
+            Log.probe.info("덤프 받음")
             return dumpURL
         }
+        Log.probe.error("프로브 무응답 \(Int(timeout.components.seconds), privacy: .public)초")
         throw Failure.noResponse(seconds: Int(timeout.components.seconds))
     }
 
@@ -140,6 +152,7 @@ public struct ProbeBridge: Sendable {
             }
         } catch {
             try? FileManager.default.removeItem(at: temp)
+            Log.probe.error("요청 파일을 못 놓음 — \((error as NSError).code, privacy: .public)")
             throw Failure.commandNotPlaced(commandURL)
         }
     }

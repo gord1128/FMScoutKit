@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// 게임 폴더를 설치 전으로 되돌리기 위해 필요한 것.
 ///
@@ -95,6 +96,7 @@ public struct ProbeInstall: Sendable {
                           at: ISO8601DateFormatter().string(from: Date()),
                           entries: moved)
         try JSONEncoder().encode(mark).write(to: manifest, options: .atomic)
+        Log.install.info("백업 뜸 — 옮긴 것 \(moved.count, privacy: .public)개")
     }
 
     /// 백업을 게임 폴더로 도로 옮긴다. 그 전에 우리가 놓은 것을 걷어낸다.
@@ -148,6 +150,9 @@ public struct ProbeInstall: Sendable {
             }
         }
         try? fm.removeItem(at: backupRoot)
+        Log.install.info("""
+            걷어냄 — \(restoring ? "있던 것 복원" : "통째로 제거", privacy: .public)
+            """)
     }
 
     /// 폴더 안에 **셀 만한 것**이 있는가. `.DS_Store` 는 있으나 마나다 —

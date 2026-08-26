@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Gemini API를 쓰는 조언자.
 ///
@@ -244,6 +245,9 @@ public struct GeminiAdvisor: Advisor {
             do {
                 return try await send(prompt, schema: schema, model: model)
             } catch let e where GeminiAdvisor.isTransient(e) {
+                Log.advisor.notice("""
+                    잠깐 어긋남 — 다시 물어봄 (\(String(describing: type(of: e)), privacy: .public))
+                    """)
                 try await Task.sleep(for: wait)
             }
         }
@@ -289,11 +293,24 @@ public struct GeminiAdvisor: Advisor {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         request.timeoutInterval = 60
 
+        // **여기서 남기는 것에 본문이 섞이면 안 된다.** 프롬프트에는 스쿼드가 통째로 들어
+        // 있고 헤더에는 키가 있다. 남기는 것은 모델 이름·상태 코드·걸린 시간뿐이다 —
+        // 로그를 첨부하는 순간 함께 나갈 것을 여기서 만들지 않는다.
+        let began = ContinuousClock.now
         let (data, response) = try await session.data(for: request)
+        let took = Int((ContinuousClock.now - began).components.seconds)
         let text = String(data: data, encoding: .utf8) ?? ""
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            Log.advisor.error("""
+                요청 실패 — 모델 \(model, privacy: .public) · HTTP \
+                \(http.statusCode, privacy: .public) · \(took, privacy: .public)초
+                """)
             throw AdvisorError.http(status: http.statusCode, body: text)
         }
+        Log.advisor.info("""
+            요청 됨 — 모델 \(model, privacy: .public) · \(took, privacy: .public)초 · \
+            \(data.count, privacy: .public)바이트
+            """)
         guard let extracted = GeminiAdvisor.extractText(from: data) else {
             throw AdvisorError.unexpectedResponse(body: text)
         }
