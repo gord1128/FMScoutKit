@@ -84,9 +84,15 @@ public struct SeasonArchive: Sendable {
             newest[s] = ref
         }
 
+        var ledger = readLedger()
+        defer { writeLedger(ledger) }
+
         for (season, ref) in newest {
             let target = directory.appendingPathComponent("\(season.key).json.z")
-            if let held = try? readFile(target), held.readOn == packed(ref.date) { continue }
+            if ledger.isDone(season.key, from: packed(ref.date),
+                             fileExists: { FileManager.default.fileExists(atPath: target.path) }) {
+                continue
+            }
             guard let snapshot = try? store.load(ref) else { continue }
 
             var rows: [String: Row] = [:]
@@ -99,18 +105,72 @@ public struct SeasonArchive: Sendable {
                                          sv: sv.isEmpty ? nil : sv,
                                          club: p.club, lg: p.league)
             }
-            // 한 명도 없으면 파일을 만들지 않는다. 시즌 기록을 못 읽던 프로브로 뜬
-            // 스냅샷이 그렇고, 빈 파일을 남기면 다음 실행이 그것을 "이미 만들었다"고 본다.
-            guard !rows.isEmpty else { continue }
+            // 한 명도 없으면 파일을 만들지 않는다 — 시즌 기록을 못 읽던 프로브로 뜬
+            // 스냅샷이 그렇다. **그래도 해 봤다는 사실은 적어 둔다.** 예전에는 그냥 넘어갔고,
+            // 그래서 그 시즌은 다시 읽을 때마다 25MB 스냅샷을 처음부터 다시 풀었다 —
+            // 결과는 늘 0명이었고, 영원히 그랬다. 실측으로 시즌 하나에 8초씩이었다.
+            guard !rows.isEmpty else {
+                ledger.seasons[season.key] = .init(readOn: packed(ref.date), rows: 0)
+                continue
+            }
 
             let file = File(readOn: packed(ref.date), rows: rows)
             let data = try JSONEncoder().encode(file)
             let packedData = try (data as NSData).compressed(using: .zlib) as Data
             let temp = directory.appendingPathComponent(".\(season.key).partial")
+            // 스냅샷 보관과 같은 순서다 — 새것을 다 만들어 놓고 마지막에 자리를 바꾼다.
+            defer { try? FileManager.default.removeItem(at: temp) }
             try packedData.write(to: temp, options: .atomic)
-            try? FileManager.default.removeItem(at: target)
-            try FileManager.default.moveItem(at: temp, to: target)
+            if FileManager.default.fileExists(atPath: target.path) {
+                _ = try FileManager.default.replaceItemAt(target, withItemAt: temp)
+            } else {
+                try FileManager.default.moveItem(at: temp, to: target)
+            }
+            ledger.seasons[season.key] = .init(readOn: packed(ref.date), rows: rows.count)
         }
+    }
+
+    // ── 장부 ────────────────────────────────────────────────────────────────
+
+    /// 어느 시즌을 어느 스냅샷에서 뽑아 봤는지.
+    ///
+    /// **큰 파일을 열지 않고 답하려고 있다.** 예전에는 「이미 만들었나」를 묻는 데 시즌
+    /// 파일을 통째로 디코드했다 — 정수 하나를 견주자고 63,126줄을 세웠고, 실측 5초였다.
+    /// 파일 머리를 엿보는 방법은 쓸 수 없다. `readOn` 이 22MB 문서의 **끝**에 실린다
+    /// (확인함) — 그리고 그 자리는 `Codable` 이 정해 주는 것이라 기대면 안 된다.
+    ///
+    /// **한 명도 못 뽑은 시즌도 적는다.** 그 자체가 "해 봤고 없었다"는 답이고, 더 새 스냅샷이
+    /// 생기면 `readOn` 이 달라져 저절로 다시 해 본다.
+    private struct Ledger: Codable {
+        struct Entry: Codable {
+            let readOn: UInt32
+            /// 뽑아낸 줄 수. 0이면 파일을 안 만들었다는 뜻이라 파일이 없는 것이 정상이다.
+            let rows: Int
+        }
+        var seasons: [String: Entry] = [:]
+
+        /// 이 시즌을 이 스냅샷으로 이미 해 봤는가.
+        ///
+        /// 줄이 있었다는데 파일이 없으면 **안 한 것으로 본다** — 사람이 지웠거나 옮겼을 때
+        /// 장부만 믿으면 그 시즌이 영영 돌아오지 않는다.
+        func isDone(_ key: String, from readOn: UInt32, fileExists: () -> Bool) -> Bool {
+            guard let e = seasons[key], e.readOn == readOn else { return false }
+            return e.rows == 0 || fileExists()
+        }
+    }
+
+    private var ledgerURL: URL { directory.appendingPathComponent("index.json") }
+
+    /// 못 읽으면 빈 장부다 — 전부 다시 해 본다. 느릴 뿐 틀리지 않는다.
+    private func readLedger() -> Ledger {
+        guard let data = try? Data(contentsOf: ledgerURL),
+              let l = try? JSONDecoder().decode(Ledger.self, from: data) else { return Ledger() }
+        return l
+    }
+
+    private func writeLedger(_ l: Ledger) {
+        guard let data = try? JSONEncoder().encode(l) else { return }
+        try? data.write(to: ledgerURL, options: .atomic)
     }
 
     // ── 읽기 ────────────────────────────────────────────────────────────────
@@ -122,10 +182,9 @@ public struct SeasonArchive: Sendable {
         for name in names where name.hasSuffix(".json.z") {
             let key = name.replacingOccurrences(of: ".json.z", with: "")
             guard let year = Int(key.split(separator: "-").first ?? ""),
-                  let file = try? readFile(directory.appendingPathComponent(name)),
-                  let row = file.rows[String(uid)],
+                  let (row, packedDate) = pluck(uid, from: directory.appendingPathComponent(name)),
                   let stats = SeasonStats(summary: row.ss, detail: row.sb),
-                  let readOn = FMDate(packed: file.readOn)
+                  let readOn = FMDate(packed: packedDate)
             else { continue }
             var byComp: [CompetitionKind: SeasonStats] = [.club: stats]
             for r in row.sv ?? [] {
@@ -170,9 +229,29 @@ public struct SeasonArchive: Sendable {
 
     private func packed(_ d: FMDate) -> UInt32 { UInt32(d.year << 16 | d.dayOfYear) }
 
-    private func readFile(_ url: URL) throws -> File {
-        let raw = try Data(contentsOf: url)
-        let json = try (raw as NSData).decompressed(using: .zlib) as Data
-        return try JSONDecoder().decode(File.self, from: json)
+    /// 시즌 파일에서 **이 선수의 줄 하나만** 꺼낸다.
+    ///
+    /// `Codable` 로 통째로 디코드하면 63,126개의 `Row` 를 다 세운다 — 실측 4.2초다. 그중
+    /// 우리가 쓰는 것은 하나다. `JSONSerialization` 은 같은 파일을 1.0초에 훑고, 나머지
+    /// 줄은 `Row` 로 세우지 않고 지나간다.
+    ///
+    /// (`DumpLoader` 는 반대로 `Codable` 을 지킨다. 그쪽은 필드가 예순 개짜리 스키마라
+    /// 뜻을 적어 둘 곳이 두 벌이 되면 프로브가 필드를 늘릴 때 조용히 어긋난다. 여기서
+    /// 꺼내는 것은 이름 다섯 개뿐이고, 그마저 `Row` 가 여전히 단일 출처다.)
+    private func pluck(_ uid: Player.ID, from url: URL) -> (row: Row, readOn: UInt32)? {
+        guard let raw = try? Data(contentsOf: url),
+              let json = try? (raw as NSData).decompressed(using: .zlib) as Data,
+              let root = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+              let readOn = root["readOn"] as? UInt32,
+              let rows = root["rows"] as? [String: Any],
+              let one = rows[String(uid)] as? [String: Any],
+              let ss = one["ss"] as? [Int]
+        else { return nil }
+        return (Row(ss: ss,
+                    sb: one["sb"] as? [Int],
+                    sv: one["sv"] as? [[Int]],
+                    club: one["club"] as? String,
+                    lg: one["lg"] as? String),
+                readOn)
     }
 }

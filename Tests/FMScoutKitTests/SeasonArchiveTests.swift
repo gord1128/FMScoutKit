@@ -104,6 +104,94 @@ struct SeasonArchiveTests {
         #expect(archive.history(of: 99).isEmpty)
     }
 
+    /// 시즌 기록을 못 읽던 프로브로 뜬 스냅샷. `ss` 가 아예 없다.
+    private static func statlessDump(date: FMDate, uid: Int) -> Data {
+        """
+        {"my":{"manager":"보스","club":"Newcastle","league":"EPL","team":514,\
+        "date":\(date.year << 16 | date.dayOfYear)},
+        "players":[{"uid":\(uid),"first":"옛","last":"덤프","common":"","nat":"잉글랜드",\
+        "ca":100,"pa":100,"h":178,"cond":10000,"rep":1,"wrep":1,"hrep":1,\
+        "gv":1,"xv":1,"dob":\(2002 << 16 | 300),"fem":0,\
+        "club":"Newcastle","code":"NEW","lg":"EPL","clubrep":8000,\
+        "wage":1,"exp":\(2030 << 16 | 181),"sq":2,"cflag":0,"team":514,\
+        "at":[\(Array(repeating: "50", count: 55).joined(separator: ","))],\
+        "po":[\(Array(repeating: "20", count: 15).joined(separator: ","))],\
+        "pers":[\(Array(repeating: "10", count: 8).joined(separator: ","))]}]}
+        """.data(using: .utf8)!
+    }
+
+    private static func storeRaw(_ dumps: [Data]) throws -> (SnapshotStore, URL) {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("arch-\(UUID().uuidString)")
+        let store = SnapshotStore(directory: root.appendingPathComponent("snapshots"))
+        let tmp = root.appendingPathComponent("dump.json")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        for d in dumps {
+            try d.write(to: tmp)
+            try store.archive(dumpAt: tmp)
+        }
+        return (store, root)
+    }
+
+    /// **한 명도 못 뽑은 시즌도 장부에 적는다.**
+    ///
+    /// 예전에는 그냥 넘어갔다. 파일이 안 생기니 다음 `rebuild()` 가 또 같은 시즌을 골랐고,
+    /// 25MB 스냅샷을 처음부터 다시 풀어 또 0명을 얻었다 — 영원히. 앱은 `rebuild()` 를 다시
+    /// 읽을 때마다 부르므로, 보스의 보관함에서 이것이 시즌 하나에 8초씩이었다.
+    @Test("한 명도 못 뽑은 시즌도 두 번 캐지 않는다")
+    func afruitlessSeasonIsRecorded() throws {
+        let (store, root) = try Self.storeRaw([Self.statlessDump(date: Self.date(2027, 150), uid: 1)])
+        let dir = root.appendingPathComponent("seasons")
+        let archive = SeasonArchive(store: store, directory: dir)
+        try archive.rebuild()
+
+        // 줄이 없으니 파일은 안 만든다 — 그건 그대로다.
+        #expect(archive.seasons().isEmpty)
+        // 그런데 **해 봤다는 사실은 남아 있어야 한다.**
+        let ledger = try #require(try? String(contentsOf: dir.appendingPathComponent("index.json"),
+                                              encoding: .utf8))
+        #expect(ledger.contains("2026-27"))
+
+        try archive.rebuild()
+        #expect(archive.seasons().isEmpty)
+    }
+
+    /// 장부가 일을 막아서는 안 된다. **더 새 스냅샷이 생기면 다시 해 본다** —
+    /// 프로브를 갱신하고 같은 시즌을 다시 뜨는 것이 정확히 이 경우다.
+    @Test("더 새 스냅샷이 오면 빈 시즌도 다시 캔다")
+    func aNewerSnapshotRetriesAFruitlessSeason() throws {
+        let (store, root) = try Self.storeRaw([Self.statlessDump(date: Self.date(2027, 150), uid: 1)])
+        let dir = root.appendingPathComponent("seasons")
+        let archive = SeasonArchive(store: store, directory: dir)
+        try archive.rebuild()
+        #expect(archive.seasons().isEmpty)
+
+        // 같은 시즌(2026/27), 더 나중 날짜, 이번엔 기록이 있다.
+        let tmp = root.appendingPathComponent("dump2.json")
+        try Self.dump(date: Self.date(2027, 160), players: [(1, 2400, 9)]).write(to: tmp)
+        try store.archive(dumpAt: tmp)
+
+        try archive.rebuild()
+        #expect(archive.seasons().map(\.label) == ["2026/27"])
+        #expect(archive.history(of: 1).first?.stats.minutes == 2400)
+    }
+
+    /// 장부만 믿으면 안 된다. 사람이 시즌 파일을 지웠으면 **다시 만들어야** 한다.
+    @Test("시즌 파일을 지우면 다시 만든다")
+    func aDeletedSeasonFileIsRebuilt() throws {
+        let (store, root) = try Self.store([(Self.date(2027, 150), [(1, 2400, 9)])])
+        let dir = root.appendingPathComponent("seasons")
+        let archive = SeasonArchive(store: store, directory: dir)
+        try archive.rebuild()
+        #expect(archive.history(of: 1).count == 1)
+
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("2026-27.json.z"))
+        #expect(archive.history(of: 1).isEmpty)
+
+        try archive.rebuild()
+        #expect(archive.history(of: 1).first?.stats.minutes == 2400)
+    }
+
     @Test("보관한 시즌이 없으면 빈 목록이다")
     func emptyStore() throws {
         let root = URL(fileURLWithPath: NSTemporaryDirectory())
