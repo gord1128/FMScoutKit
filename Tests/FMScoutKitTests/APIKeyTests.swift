@@ -6,8 +6,8 @@ import Foundation
 ///
 /// **모든 시험이 임시 폴더를 명시적으로 넘긴다.** 기본값을 그대로 쓰면 시험을 한 번 돌릴
 /// 때마다 보스가 실제로 쓰는 `~/.config/fmscout/gemini.key`가 지워진다.
-@Suite("Gemini 키 보관")
-struct GeminiKeyTests {
+@Suite("API 키 보관")
+struct APIKeyTests {
 
     /// 시험마다 새 폴더. `save`가 폴더를 직접 만들어야 하는지도 함께 본다.
     private func scratch() -> URL {
@@ -21,8 +21,8 @@ struct GeminiKeyTests {
         let url = scratch()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
-        try GeminiKey.save("AIzaSyTESTKEY0123456789", to: url)
-        #expect(GeminiKey.stored(at: url) == "AIzaSyTESTKEY0123456789")
+        try APIKey.gemini.save("AIzaSyTESTKEY0123456789", to: url)
+        #expect(APIKey.gemini.stored(at: url) == "AIzaSyTESTKEY0123456789")
     }
 
     @Test("붙여넣다 딸려온 공백과 줄바꿈은 떼고 저장한다")
@@ -30,8 +30,8 @@ struct GeminiKeyTests {
         let url = scratch()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
-        try GeminiKey.save("  AIzaSyTESTKEY0123456789\n", to: url)
-        #expect(GeminiKey.stored(at: url) == "AIzaSyTESTKEY0123456789")
+        try APIKey.gemini.save("  AIzaSyTESTKEY0123456789\n", to: url)
+        #expect(APIKey.gemini.stored(at: url) == "AIzaSyTESTKEY0123456789")
     }
 
     /// 홈 아래 새 폴더는 기본이 0755다. 그대로 두면 같은 기계의 다른 계정이 키를 읽는다.
@@ -40,7 +40,7 @@ struct GeminiKeyTests {
         let url = scratch()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
-        try GeminiKey.save("AIzaSyTESTKEY0123456789", to: url)
+        try APIKey.gemini.save("AIzaSyTESTKEY0123456789", to: url)
 
         let fm = FileManager.default
         let file = try #require(
@@ -59,13 +59,13 @@ struct GeminiKeyTests {
         let url = scratch()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
-        try GeminiKey.save("AIzaSyFIRST0123456789", to: url)
-        try GeminiKey.save("AIzaSySECOND0123456789", to: url)
+        try APIKey.gemini.save("AIzaSyFIRST0123456789", to: url)
+        try APIKey.gemini.save("AIzaSySECOND0123456789", to: url)
 
         let bits = try #require(
             try FileManager.default
                 .attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)
-        #expect(GeminiKey.stored(at: url) == "AIzaSySECOND0123456789")
+        #expect(APIKey.gemini.stored(at: url) == "AIzaSySECOND0123456789")
         #expect(bits.int16Value & 0o777 == 0o600)
     }
 
@@ -74,10 +74,10 @@ struct GeminiKeyTests {
         let url = scratch()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
-        try GeminiKey.save("AIzaSyTESTKEY0123456789", to: url)
-        try GeminiKey.save("   \n ", to: url)
+        try APIKey.gemini.save("AIzaSyTESTKEY0123456789", to: url)
+        try APIKey.gemini.save("   \n ", to: url)
 
-        #expect(GeminiKey.stored(at: url) == nil)
+        #expect(APIKey.gemini.stored(at: url) == nil)
         #expect(FileManager.default.fileExists(atPath: url.path) == false)
     }
 
@@ -86,20 +86,20 @@ struct GeminiKeyTests {
         let url = scratch()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
-        try GeminiKey.save("AIzaSyTESTKEY0123456789", to: url)
-        try GeminiKey.remove(at: url)
-        #expect(GeminiKey.stored(at: url) == nil)
+        try APIKey.gemini.save("AIzaSyTESTKEY0123456789", to: url)
+        try APIKey.gemini.remove(at: url)
+        #expect(APIKey.gemini.stored(at: url) == nil)
     }
 
     /// 설정에서 이미 없는 키에 '지우기'를 눌러도 오류창이 뜨면 안 된다.
     @Test("없는 것을 지워도 던지지 않는다")
     func removingNothingIsFine() throws {
-        try GeminiKey.remove(at: scratch())
+        try APIKey.gemini.remove(at: scratch())
     }
 
     @Test("가린 키는 앞뒤 네 자만 남는다")
     func redactsMiddle() {
-        let masked = GeminiKey.redacted("AIzaSyTESTKEY0123456789")
+        let masked = APIKey.redacted("AIzaSyTESTKEY0123456789")
         #expect(masked.hasPrefix("AIza"))
         #expect(masked.hasSuffix("6789"))
         #expect(masked.contains("TESTKEY") == false)
@@ -108,13 +108,44 @@ struct GeminiKeyTests {
     /// 짧은 값은 앞뒤 네 자만 남겨도 거의 다 남는다. 그런 것은 통째로 가린다.
     @Test("짧은 값은 통째로 가린다")
     func redactsShortValuesWhole() {
-        let masked = GeminiKey.redacted("AIzaSy1234")
+        let masked = APIKey.redacted("AIzaSy1234")
         #expect(masked.allSatisfy { $0 == "•" })
     }
 
     @Test("찾는 자리는 환경변수가 먼저다")
     func environmentComesFirst() {
-        #expect(GeminiKey.locations.first?.contains(GeminiKey.environmentVariable) == true)
-        #expect(GeminiKey.locations.count == 2)
+        #expect(APIKey.gemini.locations.first?.contains(APIKey.gemini.environmentVariable) == true)
+        #expect(APIKey.gemini.locations.count == 2)
+    }
+
+    /// 제공자를 바꿨다고 먼저 쓰던 키가 사라지면, 되돌릴 때 다시 붙여넣어야 한다.
+    @Test("제공자마다 키 자리가 따로다")
+    func providersKeepSeparateKeys() {
+        #expect(APIKey.gemini.fileURL != APIKey.xai.fileURL)
+        #expect(APIKey.gemini.environmentVariable != APIKey.xai.environmentVariable)
+        #expect(AIProvider.grok.key == .xai)
+        #expect(AIProvider.gemini.key == .gemini)
+    }
+
+    @Test("고른 제공자가 그대로 나온다")
+    func selectionRoundTrip() throws {
+        let url = scratch().deletingLastPathComponent().appendingPathComponent("provider")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        try AIProvider.select(.grok, at: url)
+        #expect(AIProvider.selected(at: url) == .grok)
+        try AIProvider.select(.gemini, at: url)
+        #expect(AIProvider.selected(at: url) == .gemini)
+    }
+
+    /// 업데이트 전에 Gemini 키를 넣어 둔 사람은 고른 적이 없다. 그 사람의 AI가 꺼지면 안 된다.
+    @Test("고른 적이 없거나 모르는 값이면 Gemini")
+    func selectionDefaultsToGemini() throws {
+        let url = scratch().deletingLastPathComponent().appendingPathComponent("provider")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        #expect(AIProvider.selected(at: url) == .gemini)
+        try APIKey.write("claude", to: url)
+        #expect(AIProvider.selected(at: url) == .gemini)
     }
 }

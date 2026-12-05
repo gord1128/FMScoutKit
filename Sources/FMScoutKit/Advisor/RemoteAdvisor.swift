@@ -1,44 +1,38 @@
 import Foundation
 import OSLog
 
-/// Gemini API를 쓰는 조언자.
+/// 원격 모델을 쓰는 조언자. 제공자는 ``AIProvider``로 고른다 — Gemini 또는 Grok.
 ///
-/// 키는 ``GeminiKey``가 맡는다. 이 타입은 **읽어서 헤더에 실을 뿐** 들고 있지 않으며,
+/// 프롬프트·스키마·사다리·재시도는 제공자와 무관하게 하나다. 같은 질문에 같은 지시가
+/// 나가야 두 제공자의 답을 견줄 수 있고, 규칙을 한쪽만 고치는 날이 오지 않는다.
+/// 갈리는 것은 요청을 싸는 모양(``request(_:schema:model:key:provider:)``)과 답을 꺼내는
+/// 자리(``extractText(from:provider:)``)뿐이다.
+///
+/// 키는 ``APIKey``가 맡는다. 이 타입은 **읽어서 헤더에 실을 뿐** 들고 있지 않으며,
 /// 로그·오류 메시지 어디에도 키가 실려 나가지 않게 한다.
 ///
-/// 요청 형식은 2026년 8월 기준 공식 문서(`/v1beta/interactions`)를 따랐다. 응답에서 결과가
-/// 어느 필드에 들어가는지는 문서에 명시돼 있지 않아, **알 만한 자리를 순서대로 훑고
-/// 실패하면 원본을 그대로 오류에 담는다** — 형식이 바뀌었을 때 추측 대신 사실을 보고
+/// 응답에서 결과가 어느 필드에 들어가는지는 문서에 늘 명시돼 있지 않아, **알 만한 자리를
+/// 훑고 실패하면 원본을 그대로 오류에 담는다** — 형식이 바뀌었을 때 추측 대신 사실을 보고
 /// 고치기 위해서다.
-public struct GeminiAdvisor: Advisor {
-    /// 시도 순서. **무료 한도는 모델마다 따로 있다** — 하나가 429여도 다음 것은 살아 있다
-    /// (`gemini-3.6-flash`가 소진된 상태에서 lite 세 종이 전부 200을 냈다).
-    /// 그래서 좋은 것부터 쓰고, 막히면 조용히 내려간다.
-    /// **품질 우선, 한도는 폴백.** 좋은 모델이 하루 한도를 다 쓰면 그때 lite로 내려간다.
-    /// lite는 요청 수는 넉넉하지만 수치를 옆줄에서 끌어오는 일이 있어(정리 2명을 3명으로
-    /// 말한 적이 있다) 1순위로 두지 않는다.
-    public static let defaultModels = [
-        "gemini-3.6-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite",
-        "gemini-flash-lite-latest",
-    ]
-
+public struct RemoteAdvisor: Advisor {
+    public let provider: AIProvider
     public let models: [String]
     public var model: String { models[0] }
     private let session: URLSession
 
     /// 키를 찾는 자리. 앞에서부터 먼저 잡히는 것을 쓴다.
-    public static var keyLocations: [String] { GeminiKey.locations }
+    public var keyLocations: [String] { provider.key.locations }
 
-    public init(models: [String] = GeminiAdvisor.defaultModels, session: URLSession = .shared) {
-        self.models = models.isEmpty ? GeminiAdvisor.defaultModels : models
+    public init(provider: AIProvider = .selected(), models: [String] = [],
+                session: URLSession = .shared) {
+        self.provider = provider
+        self.models = models.isEmpty ? provider.defaultModels : models
         self.session = session
     }
 
     /// **만들 때가 아니라 보낼 때 읽는다.** 붙잡아 두면 설정에서 키를 바꿔도 앱을 껐다
     /// 켜기 전까지 옛 키로 나간다. 40바이트짜리 파일이라 매번 읽어도 값이 없다.
-    private var key: String? { GeminiKey.find() }
+    private var key: String? { provider.key.find() }
 
     public var isAvailable: Bool { key != nil }
 
@@ -61,7 +55,7 @@ public struct GeminiAdvisor: Advisor {
     /// 사다리를 타지 않고 **첫 모델만** 부른다. 확인 한 번에 요청 넷을 쓰지 않는다.
     public func check() async throws -> Check {
         guard isAvailable else {
-            throw AdvisorError.noAPIKey(searched: GeminiAdvisor.keyLocations)
+            throw AdvisorError.noAPIKey(searched: keyLocations)
         }
         do {
             _ = try await sendRetrying("'ok'이라고만 답하라.", schema: nil, model: models[0])
@@ -86,7 +80,7 @@ public struct GeminiAdvisor: Advisor {
             "required": ["kind", "players"],
         ]
         let prompt = """
-        \(GeminiAdvisor.gameFraming)
+        \(RemoteAdvisor.gameFraming)
 
         아래 질문을 분류하고 등장한 선수 이름만 뽑아라. 답변은 하지 않는다.
 
@@ -116,7 +110,7 @@ public struct GeminiAdvisor: Advisor {
 
     public func narrate(context: String, question: String) async throws -> String {
         let prompt = """
-        \(GeminiAdvisor.gameFraming)
+        \(RemoteAdvisor.gameFraming)
 
         아래 '스쿼드 상태'만 근거로 한국어로 답한다.
         - 상태에 없는 선수 이름이나 숫자를 절대 지어내지 않는다.
@@ -171,7 +165,7 @@ public struct GeminiAdvisor: Advisor {
             "required": ["kind", "players", "answer"],
         ]
         let prompt = """
-        \(GeminiAdvisor.gameFraming)
+        \(RemoteAdvisor.gameFraming)
 
         아래 '스쿼드 상태'를 근거로 질문에 답한다. 동시에 질문의 종류와 등장한 선수 이름을 뽑는다.
 
@@ -220,7 +214,7 @@ public struct GeminiAdvisor: Advisor {
     /// 모델을 순서대로 시도한다. 429(한도 소진)만 다음으로 넘어가고, 다른 오류는 즉시 던진다 —
     /// 형식 오류를 한도 문제로 착각해 사다리를 다 태우면 진짜 원인이 가려진다.
     private func send(_ prompt: String, schema: [String: Any]?) async throws -> String {
-        guard key != nil else { throw AdvisorError.noAPIKey(searched: GeminiAdvisor.keyLocations) }
+        guard key != nil else { throw AdvisorError.noAPIKey(searched: keyLocations) }
         for candidate in models {
             do {
                 return try await sendRetrying(prompt, schema: schema, model: candidate)
@@ -228,8 +222,8 @@ public struct GeminiAdvisor: Advisor {
                 continue
             }
         }
-        // 넷이 전부 429였으니 한도가 맞다. 다른 이유였다면 위에서 이미 던졌다.
-        throw AdvisorError.quotaExhausted(tried: models)
+        // 전부 429였으니 한도가 맞다. 다른 이유였다면 위에서 이미 던졌다.
+        throw AdvisorError.quotaExhausted(provider: provider, tried: models)
     }
 
     /// 한 모델에 묻되, **잠깐 어긋난 것은 다시 물어본다.**
@@ -244,7 +238,7 @@ public struct GeminiAdvisor: Advisor {
         for wait in [Duration.milliseconds(500), .milliseconds(1500)] {
             do {
                 return try await send(prompt, schema: schema, model: model)
-            } catch let e where GeminiAdvisor.isTransient(e) {
+            } catch let e where RemoteAdvisor.isTransient(e) {
                 Log.advisor.notice("""
                     잠깐 어긋남 — 다시 물어봄 (\(String(describing: type(of: e)), privacy: .public))
                     """)
@@ -274,24 +268,9 @@ public struct GeminiAdvisor: Advisor {
 
     private func send(_ prompt: String, schema: [String: Any]?,
                       model: String) async throws -> String {
-        guard let key else { throw AdvisorError.noAPIKey(searched: GeminiAdvisor.keyLocations) }
-
-        var body: [String: Any] = ["model": model, "input": prompt]
-        if let schema {
-            body["response_format"] = [
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": schema,
-            ]
-        }
-
-        var request = URLRequest(
-            url: URL(string: "https://generativelanguage.googleapis.com/v1beta/interactions")!)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        request.timeoutInterval = 60
+        guard let key else { throw AdvisorError.noAPIKey(searched: keyLocations) }
+        let request = try RemoteAdvisor.request(prompt, schema: schema, model: model,
+                                                key: key, provider: provider)
 
         // **여기서 남기는 것에 본문이 섞이면 안 된다.** 프롬프트에는 스쿼드가 통째로 들어
         // 있고 헤더에는 키가 있다. 남기는 것은 모델 이름·상태 코드·걸린 시간뿐이다 —
@@ -311,25 +290,77 @@ public struct GeminiAdvisor: Advisor {
             요청 됨 — 모델 \(model, privacy: .public) · \(took, privacy: .public)초 · \
             \(data.count, privacy: .public)바이트
             """)
-        guard let extracted = GeminiAdvisor.extractText(from: data) else {
+        guard let extracted = RemoteAdvisor.extractText(from: data, provider: provider) else {
             throw AdvisorError.unexpectedResponse(body: text)
         }
         return extracted
     }
 
-    /// 응답에서 생성된 텍스트를 꺼낸다.
+    // ── 제공자마다 갈리는 것 ─────────────────────────────────────────────────
+
+    /// 요청을 싼다. 키는 헤더에만 실린다.
+    static func request(_ prompt: String, schema: [String: Any]?, model: String,
+                        key: String, provider: AIProvider) throws -> URLRequest {
+        var body: [String: Any] = ["model": model, "input": prompt]
+        var request: URLRequest
+        switch provider {
+        case .gemini:
+            // 2026년 8월 기준 공식 문서의 `/v1beta/interactions`.
+            if let schema {
+                body["response_format"] = [
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": schema,
+                ]
+            }
+            request = URLRequest(
+                url: URL(string: "https://generativelanguage.googleapis.com/v1beta/interactions")!)
+            request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        case .grok:
+            // 2026년 12월 기준 공식 문서의 Responses API. 스키마는 `text.format`에 싣는다 —
+            // 문서가 지원하는 키워드 안에서만 쓰면 **응답이 스키마를 지키는 것이 보장된다.**
+            // 여기서 쓰는 것은 `type`·`enum`·`properties`·`required`·`items`뿐이다.
+            //
+            // **저장하지 않는다.** 기본값은 30일 보관인데, 실리는 것이 스쿼드 요약이고
+            // 이 앱은 이전 응답을 이어 부르지 않으므로 남겨 둘 이유가 없다.
+            body["store"] = false
+            if let schema {
+                body["text"] = ["format": [
+                    "type": "json_schema",
+                    "name": "fmscout_answer",
+                    "schema": schema,
+                ]]
+            }
+            request = URLRequest(url: URL(string: "https://api.x.ai/v1/responses")!)
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.timeoutInterval = 60
+        return request
+    }
+
+    /// 응답에서 생성된 텍스트를 꺼낸다. **모델의 사고는 답이 아니다** — 두 제공자 모두
+    /// 사고와 답을 같은 배열에 섞어 내므로 타입을 반드시 확인한다.
     ///
-    /// 실제 형식(2026-08 확인): 최상위 `steps` 배열에 `type`이 `thought`인 것과
-    /// `model_output`인 것이 함께 들어오고, 답은 **`model_output`의 `content[].text`**에 있다.
-    /// `thought`(모델의 내부 사고)를 답으로 오해하지 않도록 타입을 반드시 확인한다 —
-    /// 이 응답에서 사고 토큰이 349개로 출력 20개보다 훨씬 많았다.
-    static func extractText(from data: Data) -> String? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let steps = root["steps"] as? [[String: Any]] else { return nil }
-        let text = steps
-            .filter { $0["type"] as? String == "model_output" }
+    /// - Gemini (2026-08 확인): 최상위 `steps` 배열에 `type`이 `thought`인 것과
+    ///   `model_output`인 것이 함께 들어오고, 답은 **`model_output`의 `content[].text`**에 있다.
+    ///   이 응답에서 사고 토큰이 349개로 출력 20개보다 훨씬 많았다.
+    /// - Grok (2026-12 문서): 최상위 `output` 배열에 `reasoning`과 `message`가 함께 들어오고,
+    ///   답은 **`message`의 `content[]` 중 `type`이 `output_text`인 것의 `text`**에 있다.
+    static func extractText(from data: Data, provider: AIProvider) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        let (list, itemType, partType) = switch provider {
+        case .gemini: ("steps", "model_output", "text")
+        case .grok: ("output", "message", "output_text")
+        }
+        guard let items = root[list] as? [[String: Any]] else { return nil }
+        let text = items
+            .filter { $0["type"] as? String == itemType }
             .flatMap { ($0["content"] as? [[String: Any]]) ?? [] }
-            .filter { $0["type"] as? String == "text" }
+            .filter { $0["type"] as? String == partType }
             .compactMap { $0["text"] as? String }
             .joined()
         return text.isEmpty ? nil : text

@@ -95,8 +95,8 @@ public enum AdvisorError: LocalizedError {
     case http(status: Int, body: String)
     case unexpectedResponse(body: String)
     case blocked(reason: String)
-    /// 모든 모델의 무료 한도를 다 썼다.
-    case quotaExhausted(tried: [String])
+    /// 모든 모델이 한도에 걸렸다. 무엇이 한도인지는 제공자마다 다르다 — ``AIProvider/quotaNote``.
+    case quotaExhausted(provider: AIProvider, tried: [String])
 
     public var errorDescription: String? {
         switch self {
@@ -112,8 +112,8 @@ public enum AdvisorError: LocalizedError {
             "응답을 알아보지 못함. 잠시 뒤 다시 누르기."
         case .blocked(let reason):
             "모델이 응답을 거부함: \(reason)"
-        case .quotaExhausted:
-            "오늘 무료 한도를 다 씀. 내일 다시 열림."
+        case .quotaExhausted(let provider, _):
+            provider.quotaNote
         }
     }
 }

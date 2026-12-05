@@ -376,10 +376,10 @@ if let i = CommandLine.arguments.firstIndex(of: "--context"),
 if let i = CommandLine.arguments.firstIndex(of: "--ask"),
    i + 1 < CommandLine.arguments.count {
     let question = CommandLine.arguments[i + 1]
-    let advisor = GeminiAdvisor()
+    let advisor = RemoteAdvisor()
     guard advisor.isAvailable else {
-        print("\n  조언자를 쓸 수 없습니다 — API 키가 없습니다.")
-        for l in GeminiAdvisor.keyLocations { print("    · \(l)") }
+        print("\n  조언자를 쓸 수 없습니다 — \(advisor.provider.displayName) API 키가 없습니다.")
+        for l in advisor.keyLocations { print("    · \(l)") }
         exit(1)
     }
     let plan = TransferPlan(snapshot: snapshot)

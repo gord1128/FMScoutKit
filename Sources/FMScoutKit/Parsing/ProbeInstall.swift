@@ -19,7 +19,7 @@ public struct ProbeInstall: Sendable {
     public let backupRoot: URL
 
     /// 자리를 인자로 받는 것은 시험 때문이다. 기본값을 그대로 쓰면 시험이 **보스의 실제
-    /// 백업을 밟는다** — `GeminiKey` 가 키 파일에서 같은 이유로 같은 모양을 한다.
+    /// 백업을 밟는다** — `APIKey` 가 키 파일에서 같은 이유로 같은 모양을 한다.
     public init(backupRoot: URL = ProbeInstall.defaultBackupRoot) {
         self.backupRoot = backupRoot
     }

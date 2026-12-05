@@ -24,7 +24,7 @@ $ fmscout --as Juventus
 - **아래 팀** — `academySides`. 리저브·유스는 등번호가 없어 어느 목록에도 들어오지 않는다.
   팀별로 묶어 1군에 낄 수준인지까지 낸다
 - **스냅샷 보관과 비교** — 인게임 날짜별로 쌓고 두 시점의 차이를 낸다
-- **조언자** — Gemini 호출과 질문 의도 해석. 규칙 엔진이 계산을 끝낸 뒤 그 결론만 넘긴다
+- **조언자** — Gemini 또는 Grok 호출과 질문 의도 해석. 규칙 엔진이 계산을 끝낸 뒤 그 결론만 넘긴다
 
 `potentialAbility`는 이 패키지 안에서만 접근 가능한 `internal` 값이다. 앱은 이 경계 때문에 실수로도 잠재 능력을 표시할 수 없다.
 
@@ -77,12 +77,18 @@ swift build -c release
 
 ## 설정
 
-조언자만 API 키를 쓴다. 두 자리를 순서대로 보고 환경변수가 먼저다. 저장은 파일에만 한다.
+조언자만 API 키를 쓴다. 제공자는 Google Gemini와 xAI Grok 중 하나를 고르고, 고른 것은
+`~/.config/fmscout/provider`에 `gemini` 또는 `grok`으로 남는다(없으면 Gemini). 앱의 설정 화면이
+이 파일을 쓰므로 CLI와 앱이 같은 제공자를 본다.
 
-| 자리 | 값 |
-| --- | --- |
-| 환경변수 | `GEMINI_API_KEY` |
-| 파일 | `~/.config/fmscout/gemini.key` |
+키는 제공자마다 따로 두 자리를 순서대로 보고 환경변수가 먼저다. 저장은 파일에만 한다.
+
+| 제공자 | 환경변수 | 파일 | 모델(앞에서부터, 429면 다음) |
+| --- | --- | --- | --- |
+| Google Gemini | `GEMINI_API_KEY` | `~/.config/fmscout/gemini.key` | `gemini-3.6-flash` → lite 셋 |
+| xAI Grok | `XAI_API_KEY` | `~/.config/fmscout/xai.key` | `grok-4.7` → `grok-4.3` |
+
+Grok 요청은 `store: false`로 보내 xAI 쪽에 응답이 보관되지 않게 한다.
 
 ## 알려진 제약
 
